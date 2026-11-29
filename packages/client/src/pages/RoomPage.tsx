@@ -734,6 +734,7 @@ export default function RoomPage() {
             <button
               type="button"
               className="mt-edge-handle mt-edge-handle--right"
+              data-lifted={isFoliaStage && queueOpen ? 'true' : undefined}
               onClick={openChat}
               aria-label={chatUnreadCount > 0 ? `展开聊天（${chatUnreadCount} 条未读）` : '展开聊天'}
             >
