@@ -267,14 +267,14 @@ export default function RoomPage() {
   const isFoliaStage = activeStageFamily === 'folia'
 
   const handleSelectStage = useCallback(
-    (next: StageMode, origin?: { x: number; y: number }) => {
+    (next: StageMode) => {
       if (visualDisabled) return
       const commit = () => {
         setVisualStage(next)
         if (isFoliaModeId(next)) setFoliaSettings({ lyricMode: next, randomMode: false })
       }
-      if (origin && resolveStageFamily(next) !== activeStageFamily) {
-        runViewTransition(commit, { kind: 'iris', origin })
+      if (resolveStageFamily(next) !== activeStageFamily) {
+        runViewTransition(commit, { kind: 'iris' })
       } else {
         commit()
       }

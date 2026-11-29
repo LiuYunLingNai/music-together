@@ -173,7 +173,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
    * 「能选但存不下」的静默失败。
    */
   const handleSelectStage = useCallback(
-    (next: StageMode, origin?: { x: number; y: number }) => {
+    (next: StageMode) => {
       // ★ 移动端（触摸设备）**没有**视觉舞台入口，这里也必须拒绝写入。
       //   舞台切换器是唯一入口，但它与设置面板共享 `setVisualStage` ——
       //   只藏菜单不拦写入，任何新入口都会成为绕过入口限制的后门（选了 →
@@ -186,8 +186,8 @@ export function AudioPlayer(props: AudioPlayerProps) {
         // 否则下一次切歌会立刻把刚选的样式换掉。
         if (isFoliaModeId(next)) setFoliaSettings({ lyricMode: next, randomMode: false })
       }
-      if (origin && resolveStageFamily(next) !== stageFamily) {
-        runViewTransition(commit, { kind: 'iris', origin })
+      if (resolveStageFamily(next) !== stageFamily) {
+        runViewTransition(commit, { kind: 'iris' })
       } else {
         commit()
       }
@@ -233,10 +233,12 @@ export function AudioPlayer(props: AudioPlayerProps) {
             容器本身在空置时是 0×0、不会挡指针，所以两种写法**都不会**
             挡住经典舞台的按钮 —— 选前者只是少留一层无意义的 DOM 与一个
             绝对定位层。见 `lib/visualStageSupport.ts`。 */}
-      {!visualDisabled && !props.hideStageSwitcher && (
-        <div className="mt-mineradio-mode-menu absolute top-4 z-30 flex items-center">
-          <StageSwitcher mode={stageMode} onSelect={handleSelectStage} />
-        </div>
+      {!visualDisabled && (
+        !props.hideStageSwitcher ? (
+          <div className="mt-mineradio-mode-menu absolute top-4 z-30 flex items-center">
+            <StageSwitcher mode={stageMode} onSelect={handleSelectStage} />
+          </div>
+        ) : null
       )}
 
       {isVisualStage ? (

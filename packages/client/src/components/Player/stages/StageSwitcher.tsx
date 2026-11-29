@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'motion/react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { recordTransitionOrigin } from '@/lib/viewTransition'
 import { VISUAL_MODES } from './VisualMode'
 import { resolveStageFamily, type StageMode, type StageFamily } from './registry'
 import { FOLIA_MODES, isFoliaModeId, type FoliaModeId } from '../folia/registry'
@@ -34,7 +35,7 @@ let lastMineradioMode: StageMode = 'emily'
 
 interface StageSwitcherProps {
   mode: StageMode
-  onSelect: (mode: StageMode, origin?: { x: number; y: number }) => void
+  onSelect: (mode: StageMode) => void
 }
 
 const SEGMENTS: ReadonlyArray<{ family: StageFamily | 'classic'; label: string; icon: typeof Leaf }> = [
@@ -70,8 +71,10 @@ export function StageSwitcher({ mode, onSelect }: StageSwitcherProps) {
     }
     setFlyoutOpen(null)
     const rect = event.currentTarget.getBoundingClientRect()
-    const origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-    onSelect(family === 'classic' ? 'classic' : family === 'mineradio' ? lastMineradioMode : savedFoliaMode, origin)
+    if (rect.width > 0 && rect.height > 0) {
+      recordTransitionOrigin({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+    }
+    onSelect(family === 'classic' ? 'classic' : family === 'mineradio' ? lastMineradioMode : savedFoliaMode)
   }
 
   return (

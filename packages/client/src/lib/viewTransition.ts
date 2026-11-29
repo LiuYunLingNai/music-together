@@ -9,6 +9,13 @@ interface ViewTransitionOptions {
   origin?: { x: number; y: number }
 }
 
+let pendingIrisOrigin: { x: number; y: number; at: number } | null = null
+
+/** Record a pointer origin so an immediately following iris transition can expand from it. */
+export function recordTransitionOrigin(origin: { x: number; y: number }): void {
+  pendingIrisOrigin = { x: origin.x, y: origin.y, at: performance.now() }
+}
+
 /**
  * Safely wraps a state/route update in the native View Transitions API when
  * supported and motion is enabled; otherwise runs the update synchronously.
@@ -30,9 +37,14 @@ export function runViewTransition(update: () => void, options: ViewTransitionOpt
   const kind = options.kind ?? 'route'
   root.dataset.vtKind = kind
 
-  if (options.origin) {
-    root.style.setProperty('--mt-vt-x', `${Math.round(options.origin.x)}px`)
-    root.style.setProperty('--mt-vt-y', `${Math.round(options.origin.y)}px`)
+  const freshPending =
+    pendingIrisOrigin && performance.now() - pendingIrisOrigin.at < 1500 ? pendingIrisOrigin : null
+  const resolvedOrigin = options.origin ?? freshPending
+  pendingIrisOrigin = null
+
+  if (resolvedOrigin) {
+    root.style.setProperty('--mt-vt-x', `${Math.round(resolvedOrigin.x)}px`)
+    root.style.setProperty('--mt-vt-y', `${Math.round(resolvedOrigin.y)}px`)
   } else {
     root.style.setProperty('--mt-vt-x', '88%')
     root.style.setProperty('--mt-vt-y', '8%')
