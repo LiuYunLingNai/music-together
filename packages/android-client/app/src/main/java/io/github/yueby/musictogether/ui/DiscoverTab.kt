@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,9 +25,11 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,7 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,11 +56,15 @@ import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
 import io.github.yueby.musictogether.model.ConnectionStatus
 import io.github.yueby.musictogether.network.searchInputMaxLength
+import io.github.yueby.musictogether.ui.designsystem.AppChip
 import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
+import io.github.yueby.musictogether.ui.designsystem.AppListEndFooter
+import io.github.yueby.musictogether.ui.designsystem.AppListErrorFooter
+import io.github.yueby.musictogether.ui.designsystem.AppListLoadingFooter
 import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
+import io.github.yueby.musictogether.ui.designsystem.AppSpacing
 import io.github.yueby.musictogether.ui.designsystem.AppTabPage
 import io.github.yueby.musictogether.ui.designsystem.LocalAppPageBackground
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
@@ -87,14 +95,14 @@ internal fun DiscoverTab(state: AppState, viewModel: MusicTogetherViewModel, bot
         Column(Modifier.fillMaxSize()) {
             SearchEntry(
                 onClick = { navigator.open(AppRoute.Search) },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = AppSpacing.CardHorizontal, vertical = 6.dp),
             )
             if (inRoom) {
                 AppTabRow(
                     tabs = listOf("发现", "为你推荐"),
                     selectedTabIndex = tab,
                     onTabSelected = { tab = it },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = AppSpacing.CardHorizontal, vertical = 6.dp),
                 )
             }
             Box(Modifier.weight(1f)) {
@@ -105,6 +113,7 @@ internal fun DiscoverTab(state: AppState, viewModel: MusicTogetherViewModel, bot
                         summary = "发现页与搜索需要连接 Music Together 服务器",
                         actionText = "服务器设置",
                         onAction = { navigator.open(AppRoute.Server) },
+                        modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
                     )
                     inRoom && tab == 1 -> PersonalRecommendations(state, viewModel, padding)
                     else -> DiscoverPane(viewModel, padding)
@@ -119,7 +128,7 @@ private fun SearchEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(45.dp)
+            .height(48.dp)
             .clip(CircleShape)
             .background(appRaisedSurfaceColor())
             .clickable(onClick = onClick)
@@ -127,13 +136,20 @@ private fun SearchEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(Lucide.Search, null, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceContainerHigh)
-        Text("搜索歌曲、歌手、专辑或 B 站视频", color = MiuixTheme.colorScheme.onSurfaceContainerHigh)
+        Icon(Lucide.Search, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Text(
+            "搜索歌曲、歌手、专辑或 B 站视频",
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
 internal fun SearchScreen(state: AppState, viewModel: MusicTogetherViewModel, onBack: () -> Unit) {
+    val navigator = LocalAppNavigator.current
     var keyword by rememberSaveable { mutableStateOf(state.searchKeyword) }
     var source by rememberSaveable { mutableStateOf(state.searchSource) }
     var focused by remember { mutableStateOf(false) }
@@ -166,6 +182,7 @@ internal fun SearchScreen(state: AppState, viewModel: MusicTogetherViewModel, on
         Modifier
             .fillMaxSize()
             .background(LocalAppPageBackground.current)
+            .windowInsetsPadding(WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))
             .statusBarsPadding()
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
     ) {
@@ -184,18 +201,31 @@ internal fun SearchScreen(state: AppState, viewModel: MusicTogetherViewModel, on
                 modifier = Modifier.weight(1f).focusRequester(focusRequester),
             )
         }
-        AppTabRow(
-            tabs = searchSources.map { it.second },
-            selectedTabIndex = searchSources.indexOfFirst { it.first == source }.coerceAtLeast(0),
-            onTabSelected = { index ->
-                source = searchSources[index].first
-                if (keyword.isNotBlank() && state.searchHasSearched) submit(keyword)
-            },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = AppSpacing.PageHorizontal, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(searchSources, key = { it.first }) { (sourceKey, label) ->
+                AppChip(
+                    selected = source == sourceKey,
+                    onClick = {
+                        source = sourceKey
+                        if (keyword.isNotBlank() && state.searchHasSearched) submit(keyword)
+                    },
+                    label = { Text(label, style = MiuixTheme.textStyles.body2, maxLines = 1) },
+                )
+            }
+        }
         Box(Modifier.weight(1f)) {
             when {
-                !connected -> AppEmptyState(Lucide.CloudOff, "服务器未连接", summary = "连接服务器后才能搜索")
+                !connected -> AppEmptyState(
+                    Lucide.CloudOff,
+                    "服务器未连接",
+                    summary = "连接服务器后才能搜索",
+                    actionText = "服务器设置",
+                    onAction = { navigator.open(AppRoute.Server) },
+                )
                 state.searchLoading -> AppLoadingState()
                 state.searchError != null && state.searchResults.isEmpty() && state.unifiedSearchGroups.isEmpty() ->
                     AppEmptyState(
@@ -219,28 +249,19 @@ internal fun SearchScreen(state: AppState, viewModel: MusicTogetherViewModel, on
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize().overScrollVertical(),
                     state = listState,
-                    contentPadding = PaddingValues(bottom = 16.dp),
+                    contentPadding = PaddingValues(bottom = AppSpacing.ListBottom),
                 ) {
                     items(state.searchResults, key = { "${it.source}:${it.id}" }) { track ->
                         MusicTrackItem(track, state, viewModel, queueKeys, multiLine = true)
                     }
                     item(key = "footer") {
                         when {
-                            state.searchLoadingMore -> Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                            }
-                            state.searchError != null -> Text(
-                                "加载下一页失败：${state.searchError}",
-                                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                                textAlign = TextAlign.Center,
-                                color = MiuixTheme.colorScheme.error,
+                            state.searchLoadingMore -> AppListLoadingFooter()
+                            state.searchError != null -> AppListErrorFooter(
+                                "加载下一页失败，点击重试",
+                                viewModel::loadMoreSearch,
                             )
-                            !state.searchHasMore -> Text(
-                                "已经到底了",
-                                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                                textAlign = TextAlign.Center,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
+                            !state.searchHasMore -> AppListEndFooter()
                         }
                     }
                 }

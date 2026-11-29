@@ -1,5 +1,11 @@
 package io.github.yueby.musictogether.ui
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.CircleAlert
+import com.composables.icons.lucide.Compass
+import com.composables.icons.lucide.Music
+import com.composables.icons.lucide.User
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,10 +36,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import io.github.yueby.musictogether.MusicTogetherViewModel
-import io.github.yueby.musictogether.ui.designsystem.AppTextAction
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
+import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
+import io.github.yueby.musictogether.ui.designsystem.AppRadii
+import io.github.yueby.musictogether.ui.designsystem.AppSpacing
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 @Composable
 internal fun DiscoverPane(
@@ -45,22 +55,29 @@ internal fun DiscoverPane(
     val discover = catalog.discover
     LaunchedEffect(Unit) { viewModel.loadDiscover() }
     val home = discover.home
+    val bottomInset = contentPadding.calculateBottomPadding()
     when {
-        home == null && discover.error != null -> Column(
-            Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(discover.error, color = MiuixTheme.colorScheme.error)
-            AppTextAction(onClick = { viewModel.loadDiscover(force = true) }) { Text("重试") }
-        }
-        home == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
+        home == null && discover.error != null -> AppEmptyState(
+            icon = Lucide.CircleAlert,
+            title = "发现页加载失败",
+            summary = discover.error,
+            actionText = "重试",
+            onAction = { viewModel.loadDiscover(force = true) },
+            modifier = Modifier.padding(bottom = bottomInset),
+        )
+        home == null -> AppLoadingState(modifier = Modifier.padding(bottom = bottomInset))
+        home.radar.isEmpty() && home.artists.isEmpty() && home.albums.isEmpty() && home.failed.isEmpty() -> AppEmptyState(
+            icon = Lucide.Compass,
+            title = "暂无推荐内容",
+            summary = "稍后刷新试试",
+            actionText = "刷新",
+            onAction = { viewModel.loadDiscover(force = true) },
+            modifier = Modifier.padding(bottom = bottomInset),
+        )
         else -> LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp + contentPadding.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize().overScrollVertical(),
+            contentPadding = PaddingValues(top = 6.dp, bottom = AppSpacing.ListBottom + bottomInset),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (home.radar.isNotEmpty()) {
                 item(key = "radar") {
@@ -99,8 +116,8 @@ internal fun DiscoverPane(
                 item(key = "failed") {
                     Text(
                         "部分栏目暂时加载失败",
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
-                        style = MiuixTheme.textStyles.paragraph,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.PageHorizontal),
+                        style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -111,15 +128,15 @@ internal fun DiscoverPane(
 
 @Composable
 private fun DiscoverSection(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             title,
-            modifier = Modifier.padding(horizontal = 28.dp),
-            style = MiuixTheme.textStyles.title3,
+            modifier = Modifier.padding(horizontal = AppSpacing.PageHorizontal),
+            style = MiuixTheme.textStyles.title4,
             fontWeight = FontWeight.SemiBold,
         )
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding = PaddingValues(horizontal = AppSpacing.PageHorizontal),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
@@ -135,19 +152,38 @@ private fun DiscoverCard(
     circle: Boolean,
     onClick: () -> Unit,
 ) {
+    val imageShape = if (circle) CircleShape else RoundedCornerShape(AppRadii.CoverHero)
     Column(
-        Modifier.width(size).clickable(onClick = onClick),
+        Modifier
+            .width(size)
+            .clip(RoundedCornerShape(AppRadii.CoverHero))
+            .clickable(onClick = onClick)
+            .padding(bottom = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        AsyncImage(
-            model = cover,
-            contentDescription = title,
+        Box(
             modifier = Modifier
                 .size(size)
-                .clip(if (circle) CircleShape else RoundedCornerShape(14.dp)),
-            contentScale = ContentScale.Crop,
-        )
+                .clip(imageShape)
+                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (circle) Lucide.User else Lucide.Music,
+                contentDescription = null,
+                modifier = Modifier.size(28.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f),
+            )
+            if (cover.isNotBlank()) {
+                AsyncImage(
+                    model = cover,
+                    contentDescription = title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        }
         Text(
             title,
             maxLines = 2,
@@ -155,6 +191,7 @@ private fun DiscoverCard(
             textAlign = if (circle) TextAlign.Center else TextAlign.Start,
             modifier = Modifier.fillMaxWidth(),
             style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,
         )
         subtitle?.takeIf { it.isNotBlank() }?.let {
             Text(

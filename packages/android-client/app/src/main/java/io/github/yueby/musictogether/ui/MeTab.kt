@@ -76,6 +76,7 @@ internal fun MeTab(state: AppState, viewModel: MusicTogetherViewModel, bottomPad
                             Modifier.size(56.dp).clip(CircleShape).background(MiuixTheme.colorScheme.secondaryContainer),
                             contentAlignment = Alignment.Center,
                         ) {
+                            Icon(Lucide.User, null, tint = MiuixTheme.colorScheme.onSecondaryContainer)
                             if (profile?.avatarUrl != null) {
                                 AsyncImage(
                                     model = profile.avatarUrl,
@@ -83,8 +84,6 @@ internal fun MeTab(state: AppState, viewModel: MusicTogetherViewModel, bottomPad
                                     modifier = Modifier.size(56.dp).clip(CircleShape),
                                     contentScale = ContentScale.Crop,
                                 )
-                            } else {
-                                Icon(Lucide.User, null, tint = MiuixTheme.colorScheme.onSecondaryContainer)
                             }
                         }
                         Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -104,6 +103,7 @@ internal fun MeTab(state: AppState, viewModel: MusicTogetherViewModel, bottomPad
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Icon(Lucide.ChevronRight, null, tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
@@ -166,7 +166,7 @@ private fun MeEntry(icon: ImageVector, title: String, summary: String?, onClick:
     ArrowPreference(
         title = title,
         summary = summary,
-        startAction = { Icon(icon, null, tint = MiuixTheme.colorScheme.onBackground) },
+        startAction = { Icon(icon, null, tint = MiuixTheme.colorScheme.onSurface) },
         onClick = onHapticClick,
     )
 }

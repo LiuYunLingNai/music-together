@@ -90,16 +90,11 @@ internal fun MusicDownloadPane(state: AppState, viewModel: MusicTogetherViewMode
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Text(
-            "下载当前歌曲",
-            modifier = Modifier.padding(top = 8.dp),
-            style = MiuixTheme.textStyles.title2,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
             track?.let { "${it.title} · ${it.artist.joinToString(" / ")}" } ?: "暂无正在播放的歌曲",
-            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+            modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            style = MiuixTheme.textStyles.body2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         if (resolvedDirectory == null) {
@@ -199,7 +194,15 @@ private fun DownloadOptionRow(
     onCancel: () -> Unit,
 ) {
     AppListItem(
-        headlineContent = { Text(audioQualityLabel(option.quality)) },
+        headlineContent = {
+            Text(
+                audioQualityLabel(option.quality),
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         supportingContent = {
             Text(
                 listOfNotNull(
@@ -208,8 +211,11 @@ private fun DownloadOptionRow(
                     option.fileSize?.let(::formatDownloadSize),
                 ).joinToString(" · ").ifBlank { "可下载" },
                 style = MiuixTheme.textStyles.body2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         },
+        contentPadding = PaddingValues(vertical = 8.dp),
         trailingContent = {
             if (downloading) {
                 Button(onClick = onCancel) {

@@ -60,6 +60,7 @@ internal fun MiuixRoomRoamingSettings(
     val sourceIndex = roamingSources.indexOfFirst { it.value == room.roamingSource }.coerceAtLeast(0)
     val modeIndex = roamingModes.indexOfFirst { it.value == room.roamingMode }.coerceAtLeast(0)
     val source = roamingSources[sourceIndex]
+    val roamingToggleEnabled = canManage && (room.roamingEnabled || ownerLoginStatus != false)
     MiuixCard(Modifier.fillMaxWidth()) {
         SwitchPreference(
             title = "私人漫游",
@@ -69,9 +70,15 @@ internal fun MiuixRoomRoamingSettings(
                 "队列没有下一首时继续个性化推荐"
             },
             checked = room.roamingEnabled,
-            enabled = canManage && (room.roamingEnabled || ownerLoginStatus != false),
+            enabled = roamingToggleEnabled,
             onCheckedChange = onEnabledChange,
-            startAction = { MiuixIcon(Lucide.Sparkles, null, tint = MiuixTheme.colorScheme.primary) },
+            startAction = {
+                MiuixIcon(
+                    Lucide.Sparkles,
+                    null,
+                    tint = MiuixTheme.colorScheme.primary.copy(alpha = if (roamingToggleEnabled) 1f else 0.38f),
+                )
+            },
         )
         WindowDropdownPreference(
             title = "漫游平台",

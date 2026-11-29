@@ -24,8 +24,30 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Surface
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+
+/** Shared layout rhythm tokens so cards, flat lists, headers, and covers stay aligned across screens. */
+object AppSpacing {
+    val CardHorizontal = 12.dp
+    val PageHorizontal = 16.dp
+    val CardContent = 16.dp
+    val CardSectionHeaderStart = 28.dp
+    val ListBottom = 16.dp
+}
+
+/** Shared corner radius tokens keyed by artwork/component scale. */
+object AppRadii {
+    val CoverSmall = 8.dp
+    val CoverMedium = 10.dp
+    val CoverLarge = 12.dp
+    val CoverHero = 14.dp
+    val Chip = 16.dp
+}
 
 @Composable
 fun AppListItem(
@@ -35,16 +57,17 @@ fun AppListItem(
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     containerColor: Color = Color.Transparent,
+    contentPadding: PaddingValues = PaddingValues(horizontal = AppSpacing.PageHorizontal, vertical = 8.dp),
 ) {
     Row(
         modifier = modifier
             .background(containerColor)
             .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        leadingContent?.let { Box(Modifier.padding(end = 16.dp)) { it() } }
-        Column(Modifier.weight(1f)) {
+        leadingContent?.let { Box(Modifier.padding(end = 12.dp)) { it() } }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             headlineContent()
             supportingContent?.let { supporting ->
                 CompositionLocalProvider(
@@ -52,7 +75,7 @@ fun AppListItem(
                 ) { supporting() }
             }
         }
-        trailingContent?.let { Box(Modifier.padding(start = 16.dp)) { it() } }
+        trailingContent?.let { Box(Modifier.padding(start = 12.dp)) { it() } }
     }
 }
 
@@ -70,13 +93,13 @@ fun AppChip(
     Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(AppRadii.Chip),
         color = container,
         contentColor = content,
-        border = BorderStroke(1.dp, colors.dividerLine),
+        border = if (selected) null else BorderStroke(1.dp, colors.dividerLine),
     ) {
         Row(
-            Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp),
+            Modifier.heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             leadingIcon?.let {
@@ -86,6 +109,27 @@ fun AppChip(
             label()
         }
     }
+}
+
+/** Non-interactive status pill for static labels (e.g. admin role) so they don't expose fake click affordance. */
+@Composable
+fun AppTag(
+    text: String,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MiuixTheme.colorScheme.primaryContainer,
+    contentColor: Color = MiuixTheme.colorScheme.onPrimaryContainer,
+) {
+    Text(
+        text = text,
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(containerColor)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        style = MiuixTheme.textStyles.footnote1,
+        fontWeight = FontWeight.Medium,
+        color = contentColor,
+        maxLines = 1,
+    )
 }
 
 @Composable
@@ -100,7 +144,7 @@ fun AppTextAction(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        minHeight = 36.dp,
+        minHeight = 40.dp,
         colors = ButtonDefaults.buttonColors(
             color = Color.Transparent,
             disabledColor = Color.Transparent,
@@ -138,4 +182,12 @@ fun AppTabRow(
 fun appRaisedSurfaceColor(): Color {
     val page = LocalAppPageBackground.current.takeIf { it != Color.Unspecified } ?: MiuixTheme.colorScheme.background
     return MiuixTheme.colorScheme.onBackground.copy(alpha = 0.07f).compositeOver(page)
+}
+
+/** Elevated surface for modal dialogs and sheets so they separate cleanly from dark and pure-black pages. */
+@Composable
+fun appOverlaySurfaceColor(): Color = if (LocalAppIsDark.current) {
+    MiuixTheme.colorScheme.surfaceContainerHigh
+} else {
+    MiuixTheme.colorScheme.surfaceContainer
 }

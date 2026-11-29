@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +43,10 @@ import io.github.yueby.musictogether.model.RoomState
 import io.github.yueby.musictogether.model.ServerConnection
 import io.github.yueby.musictogether.ui.designsystem.AppButton
 import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
+import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
+import io.github.yueby.musictogether.ui.designsystem.AppRadii
 import io.github.yueby.musictogether.ui.designsystem.AppSectionHeader
+import io.github.yueby.musictogether.ui.designsystem.AppSpacing
 import io.github.yueby.musictogether.ui.designsystem.AppTabPage
 import io.github.yueby.musictogether.ui.player.DropdownMenu
 import io.github.yueby.musictogether.ui.player.DropdownMenuItem
@@ -115,13 +118,17 @@ internal fun TogetherTab(
             }
             when {
                 serversWithRooms.isEmpty() && !anyConnected -> item(key = "offline") {
-                    AppEmptyState(
-                        icon = Lucide.CloudOff,
-                        title = if (state.servers.any { it.status == ConnectionStatus.Connecting }) "正在连接服务器" else "服务器未连接",
-                        summary = "连接后可浏览公开房间和音乐内容",
-                        actionText = "服务器设置",
-                        onAction = { navigator.open(AppRoute.Server) },
-                    )
+                    if (state.servers.any { it.status == ConnectionStatus.Connecting }) {
+                        AppLoadingState(label = "正在连接服务器…")
+                    } else {
+                        AppEmptyState(
+                            icon = Lucide.CloudOff,
+                            title = "服务器未连接",
+                            summary = "连接后可浏览公开房间和音乐内容",
+                            actionText = "服务器设置",
+                            onAction = { navigator.open(AppRoute.Server) },
+                        )
+                    }
                 }
                 serversWithRooms.isEmpty() -> item(key = "empty") {
                     AppEmptyState(
@@ -133,7 +140,7 @@ internal fun TogetherTab(
                 else -> serversWithRooms.forEach { server ->
                     item(key = "server:${server.url}") {
                         AppSectionHeader(serverSectionTitle(server, state.selectedServerUrl))
-                        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        Card(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal)) {
                             server.rooms.forEachIndexed { index, item ->
                                 if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
                                 PublicRoomRow(
@@ -175,8 +182,8 @@ private fun serverSectionTitle(server: ServerConnection, selectedUrl: String): S
 
 @Composable
 private fun StartListeningCard(navigator: AppNavigator) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal, vertical = 8.dp)) {
+        Column(Modifier.padding(AppSpacing.CardContent), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("和朋友同步听歌", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold)
             Text(
                 "创建房间后分享链接，或输入房间号加入",
@@ -204,23 +211,26 @@ private fun StartListeningCard(navigator: AppNavigator) {
 private fun NowListeningCard(room: RoomState, onClick: (() -> Unit)?) {
     val track = room.currentTrack
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal),
         onClick = onClick,
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(AppSpacing.CardContent),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (track != null) {
-                TrackCover(track = track, size = 60.dp, cornerRadius = 12.dp)
+                TrackCover(track = track, size = 60.dp, cornerRadius = AppRadii.CoverLarge)
             } else {
                 Box(
-                    Modifier.size(60.dp).clip(CircleShape).background(MiuixTheme.colorScheme.secondaryContainer),
+                    Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(AppRadii.CoverLarge))
+                        .background(MiuixTheme.colorScheme.secondaryContainer),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Lucide.Music, null, tint = MiuixTheme.colorScheme.onSecondaryContainer) }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     track?.title ?: "等待点歌",
                     style = MiuixTheme.textStyles.title4,
@@ -229,13 +239,16 @@ private fun NowListeningCard(room: RoomState, onClick: (() -> Unit)?) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 track?.let {
-                    Text(
-                        it.artist.joinToString(" / "),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        TrackPlatformBadge(it.source)
+                        Text(
+                            it.artist.joinToString(" / "),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Text(
                     "${room.name} · ${room.users.size} 人在线",
@@ -245,7 +258,9 @@ private fun NowListeningCard(room: RoomState, onClick: (() -> Unit)?) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(Lucide.ArrowRight, "打开播放器", tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
+            if (onClick != null) {
+                Icon(Lucide.ArrowRight, "打开播放器", tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
+            }
         }
     }
 }
@@ -259,6 +274,7 @@ private fun PublicRoomRow(room: RoomListItem, current: Boolean, onClick: () -> U
             .clickable(onClick = onHapticClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

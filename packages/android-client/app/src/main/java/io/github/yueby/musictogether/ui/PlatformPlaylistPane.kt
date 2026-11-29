@@ -4,6 +4,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.ListMusic
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -38,11 +38,14 @@ import io.github.yueby.musictogether.model.Playlist
 import io.github.yueby.musictogether.model.queueIdentity
 import io.github.yueby.musictogether.ui.designsystem.AppButton
 import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
+import io.github.yueby.musictogether.ui.designsystem.AppListEndFooter
+import io.github.yueby.musictogether.ui.designsystem.AppListErrorFooter
+import io.github.yueby.musictogether.ui.designsystem.AppListLoadingFooter
 import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import io.github.yueby.musictogether.ui.designsystem.AppRadii
+import io.github.yueby.musictogether.ui.designsystem.AppSpacing
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -52,16 +55,32 @@ internal fun PlaylistRow(playlist: Playlist, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = AppSpacing.PageHorizontal, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = playlist.cover,
-            contentDescription = playlist.name,
-            modifier = Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)),
-            contentScale = ContentScale.Crop,
-        )
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(AppRadii.CoverMedium))
+                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Lucide.ListMusic,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f),
+            )
+            if (playlist.cover.isNotBlank()) {
+                AsyncImage(
+                    model = playlist.cover,
+                    contentDescription = playlist.name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 playlist.name,
                 maxLines = 1,
@@ -125,17 +144,33 @@ internal fun PlaylistDetailPane(state: AppState, playlist: Playlist, viewModel: 
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize().overScrollVertical(),
             state = listState,
-            contentPadding = PaddingValues(bottom = 20.dp),
+            contentPadding = PaddingValues(bottom = AppSpacing.ListBottom),
         ) {
             item(key = "header") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.PageHorizontal, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AsyncImage(
-                            model = playlist.cover,
-                            contentDescription = playlist.name,
-                            modifier = Modifier.size(96.dp).clip(RoundedCornerShape(14.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(96.dp)
+                                .clip(RoundedCornerShape(AppRadii.CoverHero))
+                                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Lucide.ListMusic,
+                                contentDescription = null,
+                                modifier = Modifier.size(34.dp),
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f),
+                            )
+                            if (playlist.cover.isNotBlank()) {
+                                AsyncImage(
+                                    model = playlist.cover,
+                                    contentDescription = playlist.name,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                        }
                         Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 playlist.name,
@@ -145,7 +180,13 @@ internal fun PlaylistDetailPane(state: AppState, playlist: Playlist, viewModel: 
                                 overflow = TextOverflow.Ellipsis,
                             )
                             playlist.creator?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                Text(
+                                    it,
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 TrackPlatformBadge(playlist.source)
@@ -157,6 +198,8 @@ internal fun PlaylistDetailPane(state: AppState, playlist: Playlist, viewModel: 
                                     },
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -202,20 +245,9 @@ internal fun PlaylistDetailPane(state: AppState, playlist: Playlist, viewModel: 
             }
             item(key = "footer") {
                 when {
-                    hub.playlistLoadingMore -> Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    }
-                    hub.playlistError != null -> TextButton(
-                        text = "加载失败，点击重试",
-                        onClick = viewModel::loadMorePlaylistTracks,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    hub.playlistTracks.isNotEmpty() && !hub.playlistHasMore -> Text(
-                        "已经到底了",
-                        Modifier.fillMaxWidth().padding(18.dp),
-                        textAlign = TextAlign.Center,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+                    hub.playlistLoadingMore -> AppListLoadingFooter()
+                    hub.playlistError != null -> AppListErrorFooter("加载失败，点击重试", viewModel::loadMorePlaylistTracks)
+                    hub.playlistTracks.isNotEmpty() && !hub.playlistHasMore -> AppListEndFooter()
                 }
             }
         }

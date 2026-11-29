@@ -129,20 +129,27 @@ private fun MiuixRoomSettingsPane(
                     onSelectedIndexChange = { index ->
                         qualityOptions.getOrNull(index)?.let { viewModel.updateRoomAudioQuality(it.value) }
                     },
-                    startAction = { MiuixIcon(Lucide.AudioLines, null, tint = MiuixTheme.colorScheme.primary) },
+                    startAction = {
+                        MiuixIcon(
+                            Lucide.AudioLines,
+                            null,
+                            tint = MiuixTheme.colorScheme.primary.copy(alpha = if (permissions.canAdjustAudioQuality) 1f else 0.38f),
+                        )
+                    },
                 )
             }
         }
         item {
             MiuixSmallTitle(text = "房间可见性与权限")
             MiuixCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                val manageIconTint = MiuixTheme.colorScheme.primary.copy(alpha = if (permissions.canManageAllSettings) 1f else 0.38f)
                 SwitchPreference(
                     title = "隐藏房间",
                     summary = if (room.hidden) "不在公开大厅显示" else "当前显示在公开大厅",
                     checked = room.hidden,
                     enabled = permissions.canManageAllSettings,
                     onCheckedChange = viewModel::updateRoomHidden,
-                    startAction = { MiuixIcon(Lucide.EyeOff, null, tint = MiuixTheme.colorScheme.primary) },
+                    startAction = { MiuixIcon(Lucide.EyeOff, null, tint = manageIconTint) },
                 )
                 SwitchPreference(
                     title = "永久房间",
@@ -150,7 +157,7 @@ private fun MiuixRoomSettingsPane(
                     checked = room.permanent,
                     enabled = permissions.canManageAllSettings,
                     onCheckedChange = viewModel::updateRoomPermanent,
-                    startAction = { MiuixIcon(Lucide.Pin, null, tint = MiuixTheme.colorScheme.primary) },
+                    startAction = { MiuixIcon(Lucide.Pin, null, tint = manageIconTint) },
                 )
                 if (permissions.canManageAllSettings) {
                     SwitchPreference(

@@ -9,15 +9,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -29,6 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yueby.musictogether.MusicTogetherViewModel
@@ -57,12 +62,22 @@ internal fun BilibiliCollectionDialog(
                 ) {
                     CircularProgressIndicator()
                 }
-                collection.error != null -> Text(collection.error, color = MiuixTheme.colorScheme.error)
-                else -> LazyColumn(Modifier.fillMaxWidth().height(320.dp)) {
+                collection.error != null -> Text(
+                    collection.error,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.error,
+                )
+                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                     items(collection.tracks, key = { it.id }) { part ->
                         AppListItem(
                             headlineContent = {
-                                Text(part.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    part.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MiuixTheme.textStyles.body1,
+                                    fontWeight = FontWeight.Medium,
+                                )
                             },
                             supportingContent = {
                                 Text(
@@ -71,9 +86,10 @@ internal fun BilibiliCollectionDialog(
                                         .joinToString(" · "),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                style = MiuixTheme.textStyles.body2,
-            )
+                                    style = MiuixTheme.textStyles.body2,
+                                )
                             },
+                            contentPadding = PaddingValues(vertical = 8.dp),
                             modifier = Modifier.clickable { viewModel.selectBilibiliCollection(part) },
                         )
                         HorizontalDivider()
@@ -108,8 +124,9 @@ internal fun BilibiliMetadataDialog(
                         "kugou_concept" to "酷狗概念版",
                     ).forEach { (source, label) ->
                         AppChip(
+                            selected = match.source == source,
                             onClick = { viewModel.searchBilibiliMetadata(keyword, source) },
-                            label = { Text(label) },
+                            label = { Text(label, style = MiuixTheme.textStyles.body2, maxLines = 1) },
                             leadingIcon = if (match.source == source) {
                                 { Icon(Lucide.Music, null, Modifier.size(16.dp)) }
                             } else {
@@ -123,6 +140,13 @@ internal fun BilibiliMetadataDialog(
                     onValueChange = { keyword = it.take(100) },
                     modifier = Modifier.fillMaxWidth(),
                     label = "搜索歌曲或歌手",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            if (keyword.isNotBlank()) viewModel.searchBilibiliMetadata(keyword, match.source)
+                        },
+                    ),
                 )
                 AppButton(
                     text = "搜索",
@@ -134,15 +158,28 @@ internal fun BilibiliMetadataDialog(
                     match.loading -> Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                    match.error != null -> Text(match.error, color = MiuixTheme.colorScheme.error)
+                    match.error != null -> Text(
+                        match.error,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.error,
+                    )
                     match.results.isEmpty() -> Text(
                         "未找到匹配歌曲，可修改关键词或直接播放视频。",
+                        style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                    else -> LazyColumn(Modifier.fillMaxWidth().height(260.dp)) {
+                    else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
                         items(match.results, key = { it.id }) { metadataTrack ->
                             AppListItem(
-                                headlineContent = { Text(metadataTrack.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                headlineContent = {
+                                    Text(
+                                        metadataTrack.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MiuixTheme.textStyles.body1,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                },
                                 supportingContent = {
                                     Text(
                                         listOf(metadataTrack.artist.joinToString(" / "), metadataTrack.album)
@@ -150,9 +187,10 @@ internal fun BilibiliMetadataDialog(
                                             .joinToString(" · "),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                style = MiuixTheme.textStyles.body2,
-            )
+                                        style = MiuixTheme.textStyles.body2,
+                                    )
                                 },
+                                contentPadding = PaddingValues(vertical = 8.dp),
                                 modifier = Modifier.clickable { viewModel.selectBilibiliMetadata(metadataTrack) },
                             )
                             HorizontalDivider()

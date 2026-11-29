@@ -23,7 +23,7 @@ fun AppModalBottomSheet(
         modifier = modifier,
         title = title,
         startAction = startAction,
-        backgroundColor = LocalAppPageBackground.current,
+        backgroundColor = appOverlaySurfaceColor(),
         onDismissRequest = onDismissRequest,
     ) {
         CompositionLocalProvider(LocalAppWindowSheet provides true) {

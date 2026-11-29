@@ -12,6 +12,7 @@ import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Users
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -48,7 +50,9 @@ import io.github.yueby.musictogether.model.UserPlaylist
 import io.github.yueby.musictogether.model.UserPlaylistAccess
 import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
 import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
+import io.github.yueby.musictogether.ui.designsystem.AppRadii
 import io.github.yueby.musictogether.ui.designsystem.AppSectionHeader
+import io.github.yueby.musictogether.ui.designsystem.AppSpacing
 import io.github.yueby.musictogether.ui.designsystem.AppTabPage
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -71,7 +75,7 @@ internal fun LibraryTab(state: AppState, viewModel: MusicTogetherViewModel, bott
                 tabs = listOf("我的歌单", "下载", "平台歌单"),
                 selectedTabIndex = tab,
                 onTabSelected = { tab = it },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = AppSpacing.CardHorizontal, vertical = 6.dp),
             )
             Box(Modifier.weight(1f)) {
                 when (tab) {
@@ -90,6 +94,7 @@ private fun UserPlaylistsSection(state: AppState, viewModel: MusicTogetherViewMo
     val playlists by viewModel.userPlaylistState.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
     val connected = state.connectionStatus == ConnectionStatus.Connected
+    val bottomInset = padding.calculateBottomPadding()
     LaunchedEffect(connected, state.userId, state.accountProfile?.hasPassword) {
         if (connected) viewModel.loadUserPlaylists()
     }
@@ -99,6 +104,9 @@ private fun UserPlaylistsSection(state: AppState, viewModel: MusicTogetherViewMo
             icon = Lucide.CloudOff,
             title = "服务器未连接",
             summary = "账户歌单保存在服务器上，连接后即可查看",
+            actionText = "服务器设置",
+            onAction = { navigator.open(AppRoute.Server) },
+            modifier = Modifier.padding(bottom = bottomInset),
         )
         playlists.access == UserPlaylistAccess.RequiresPassword -> AppEmptyState(
             icon = Lucide.Lock,
@@ -106,21 +114,23 @@ private fun UserPlaylistsSection(state: AppState, viewModel: MusicTogetherViewMo
             summary = "歌单跟随服务器账号保存，可以收藏任意音源的歌曲，换设备登录也能找回",
             actionText = "前往账号设置",
             onAction = { navigator.open(AppRoute.Account) },
+            modifier = Modifier.padding(bottom = bottomInset),
         )
-        playlists.loading && playlists.playlists.isEmpty() -> AppLoadingState()
+        playlists.loading && playlists.playlists.isEmpty() -> AppLoadingState(modifier = Modifier.padding(bottom = bottomInset))
         playlists.error != null && playlists.playlists.isEmpty() -> AppEmptyState(
             icon = Lucide.CircleAlert,
             title = "歌单加载失败",
             summary = playlists.error,
             actionText = "重试",
             onAction = { viewModel.loadUserPlaylists(force = true) },
+            modifier = Modifier.padding(bottom = bottomInset),
         )
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize().overScrollVertical(),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp + padding.calculateBottomPadding()),
+            contentPadding = PaddingValues(top = 6.dp, bottom = AppSpacing.ListBottom + bottomInset),
         ) {
             item(key = "list") {
-                Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                Card(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -129,7 +139,7 @@ private fun UserPlaylistsSection(state: AppState, viewModel: MusicTogetherViewMo
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
-                            Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(MiuixTheme.colorScheme.secondaryContainer),
+                            Modifier.size(48.dp).clip(RoundedCornerShape(AppRadii.CoverMedium)).background(MiuixTheme.colorScheme.secondaryContainer),
                             contentAlignment = Alignment.Center,
                         ) { Icon(Lucide.Plus, null, tint = MiuixTheme.colorScheme.onSecondaryContainer) }
                         Text(
@@ -149,7 +159,8 @@ private fun UserPlaylistsSection(state: AppState, viewModel: MusicTogetherViewMo
                 item(key = "empty") {
                     Text(
                         "在任意歌曲的「更多」菜单里选择「添加到歌单」即可收藏",
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 20.dp),
+                        textAlign = TextAlign.Center,
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -181,8 +192,17 @@ private fun UserPlaylistRow(playlist: UserPlaylist, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         UserPlaylistCover(playlist.cover, 48.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+        Column(
+            Modifier.weight(1f).padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                playlist.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.Medium,
+            )
             Text(
                 "${playlist.trackCount} 首",
                 style = MiuixTheme.textStyles.body2,
@@ -195,26 +215,30 @@ private fun UserPlaylistRow(playlist: UserPlaylist, onClick: () -> Unit) {
 
 @Composable
 internal fun UserPlaylistCover(cover: String?, size: Dp) {
-    val shape = RoundedCornerShape(size / 5)
-    if (cover.isNullOrBlank()) {
-        Box(
-            Modifier.size(size).clip(shape).background(MiuixTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Lucide.ListMusic,
-                null,
-                Modifier.size(size / 2),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    val radius = when {
+        size <= 44.dp -> AppRadii.CoverSmall
+        size <= 64.dp -> AppRadii.CoverMedium
+        else -> AppRadii.CoverHero
+    }
+    val shape = RoundedCornerShape(radius)
+    Box(
+        Modifier.size(size).clip(shape).background(MiuixTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Lucide.ListMusic,
+            null,
+            Modifier.size((size * 0.44f).coerceIn(18.dp, 36.dp)),
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.55f),
+        )
+        if (!cover.isNullOrBlank()) {
+            AsyncImage(
+                model = cover,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
             )
         }
-    } else {
-        AsyncImage(
-            model = cover,
-            contentDescription = null,
-            modifier = Modifier.size(size).clip(shape),
-            contentScale = ContentScale.Crop,
-        )
     }
 }
 
@@ -223,15 +247,18 @@ private fun PlatformPlaylistsSection(state: AppState, viewModel: MusicTogetherVi
     val navigator = LocalAppNavigator.current
     val hub = state.platformHub
     val connected = state.connectionStatus == ConnectionStatus.Connected
+    val bottomInset = padding.calculateBottomPadding()
     if (state.room == null && (!connected || hub.roomRequired)) {
         AppEmptyState(
-            icon = Lucide.Users,
+            icon = if (connected) Lucide.Users else Lucide.CloudOff,
             title = if (connected) "加入房间后查看平台歌单" else "连接服务器后查看平台歌单",
             summary = if (connected) "当前服务器版本较旧，平台账号需要在房间内使用" else "音乐平台账号跟随你在该服务器上的身份保存",
+            actionText = if (connected) null else "服务器设置",
+            onAction = if (connected) null else ({ navigator.open(AppRoute.Server) }),
+            modifier = Modifier.padding(bottom = bottomInset),
         )
-        if (connected) return
+        return
     }
-    if (state.room == null && !connected) return
     val loggedIn = libraryPlatforms.filter { platform -> hub.myAuth.any { it.platform == platform && it.loggedIn } }
     LaunchedEffect(state.room?.id, connected) { if (connected) viewModel.requestPlatformStatus() }
     LaunchedEffect(loggedIn) {
@@ -240,28 +267,31 @@ private fun PlatformPlaylistsSection(state: AppState, viewModel: MusicTogetherVi
         }
     }
     when {
-        !hub.statusLoaded -> AppLoadingState()
+        !hub.statusLoaded -> AppLoadingState(modifier = Modifier.padding(bottom = bottomInset))
         loggedIn.isEmpty() -> AppEmptyState(
             icon = Lucide.LogIn,
             title = "还没有登录音乐平台",
             summary = "登录后可以浏览并点播自己的歌单",
             actionText = "登录音乐平台",
             onAction = { navigator.open(AppRoute.PlatformAccounts) },
+            modifier = Modifier.padding(bottom = bottomInset),
         )
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize().overScrollVertical(),
-            contentPadding = PaddingValues(bottom = 16.dp + padding.calculateBottomPadding()),
+            contentPadding = PaddingValues(bottom = AppSpacing.ListBottom + bottomInset),
         ) {
             loggedIn.forEach { platform ->
                 val items = hub.playlists[platform].orEmpty()
                 val loading = platform in hub.playlistsLoading
                 item(key = "header:$platform") {
-                    AppSectionHeader(platformLabel(platform)) {
-                        if (loading) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            IconButton(onClick = { viewModel.fetchMyPlaylists(platform) }) {
-                                Icon(Lucide.RefreshCw, "刷新${platformLabel(platform)}歌单", Modifier.size(20.dp))
+                    AppSectionHeader(platformLabel(platform), alignedToCard = false) {
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            if (loading) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                IconButton(onClick = { viewModel.fetchMyPlaylists(platform) }) {
+                                    Icon(Lucide.RefreshCw, "刷新${platformLabel(platform)}歌单", Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
@@ -270,7 +300,7 @@ private fun PlatformPlaylistsSection(state: AppState, viewModel: MusicTogetherVi
                     item(key = "empty:$platform") {
                         Text(
                             "暂无${platformCollectionLabel(platform)}",
-                            modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = AppSpacing.PageHorizontal, vertical = 8.dp),
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )

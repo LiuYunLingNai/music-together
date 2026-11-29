@@ -12,17 +12,19 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.yueby.musictogether.MusicTogetherViewModel
@@ -32,6 +34,7 @@ import io.github.yueby.musictogether.share.ShareCardMetrics
 import io.github.yueby.musictogether.share.shareImageIntent
 import io.github.yueby.musictogether.ui.designsystem.AppButton
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
+import io.github.yueby.musictogether.ui.designsystem.appRaisedSurfaceColor
 
 @Composable
 internal fun RoomShareDialog(state: RoomShareState, viewModel: MusicTogetherViewModel) {
@@ -72,13 +75,16 @@ internal fun RoomShareDialog(state: RoomShareState, viewModel: MusicTogetherView
         },
         dismissText = "关闭",
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(SHARE_CARD_ASPECT_RATIO)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black.copy(alpha = 0.08f)),
+                    .background(appRaisedSurfaceColor()),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -93,7 +99,8 @@ internal fun RoomShareDialog(state: RoomShareState, viewModel: MusicTogetherView
 
                     else -> Text(
                         text = state.error ?: "分享图片不可用",
-                        style = MiuixTheme.textStyles.paragraph,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -101,14 +108,16 @@ internal fun RoomShareDialog(state: RoomShareState, viewModel: MusicTogetherView
             if (state.error != null && state.imageUri != null) {
                 Text(
                     text = state.error,
-                    style = MiuixTheme.textStyles.paragraph,
+                    style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.error,
                 )
             }
             Text(
                 text = state.link,
-                style = MiuixTheme.textStyles.paragraph,
+                style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             AppButton(
                 text = "复制 App 房间链接",

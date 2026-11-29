@@ -5,9 +5,13 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Sparkles
-import io.github.yueby.musictogether.ui.designsystem.AppTextAction
 import io.github.yueby.musictogether.ui.designsystem.AppChip
-import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
+import io.github.yueby.musictogether.ui.designsystem.AppListErrorFooter
+import io.github.yueby.musictogether.ui.designsystem.AppListLoadingFooter
+import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
+import io.github.yueby.musictogether.ui.designsystem.AppSpacing
+import io.github.yueby.musictogether.ui.designsystem.AppTextAction
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,15 +22,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
@@ -60,6 +62,7 @@ internal fun PersonalRecommendations(
     val platforms = recommendationPlatforms(state.recommendations)
     var selectedPlatform by remember(room.id) { mutableStateOf<String?>(null) }
     val selectedRecommendation = state.recommendations.firstOrNull { it.platform == selectedPlatform }
+    val bottomInset = contentPadding.calculateBottomPadding()
 
     LaunchedEffect(room.id, state.recommendationsLoaded, state.recommendationsLoading) {
         if (!state.recommendationsLoaded && !state.recommendationsLoading) viewModel.loadRecommendations()
@@ -70,42 +73,53 @@ internal fun PersonalRecommendations(
 
     Column(Modifier.fillMaxSize()) {
         when {
-            state.recommendationsLoading && state.recommendations.isEmpty() -> RecommendationStatus(
-                text = "正在加载推荐",
-                loading = true,
+            state.recommendationsLoading && state.recommendations.isEmpty() -> AppLoadingState(
+                modifier = Modifier.padding(bottom = bottomInset),
+                label = "正在加载推荐…",
             )
-            state.recommendationsError != null && state.recommendations.isEmpty() -> RecommendationStatus(
-                text = state.recommendationsError,
-                action = viewModel::loadRecommendations,
+            state.recommendationsError != null && state.recommendations.isEmpty() -> AppEmptyState(
+                icon = Lucide.CircleAlert,
+                title = "推荐加载失败",
+                summary = state.recommendationsError,
+                actionText = "重试",
+                onAction = viewModel::loadRecommendations,
+                modifier = Modifier.padding(bottom = bottomInset),
             )
-            state.recommendations.isEmpty() -> RecommendationStatus(
-                text = "请先在音源账号中登录音乐平台，再查看平台推荐",
+            state.recommendations.isEmpty() -> AppEmptyState(
+                icon = Lucide.Sparkles,
+                title = "暂无平台推荐",
+                summary = "请先在音源账号中登录音乐平台，再查看平台推荐",
+                modifier = Modifier.padding(bottom = bottomInset),
             )
             else -> {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 4.dp, top = 6.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    platforms.forEach { platform ->
-                        AppChip(
-                            onClick = { selectedPlatform = platform },
-                            label = { Text(platformLabel(platform)) },
-                            leadingIcon = if (selectedPlatform == platform) {
-                                { Icon(Lucide.Sparkles, null, Modifier.size(16.dp)) }
-                            } else {
-                                null
-                            },
-                        )
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(start = AppSpacing.PageHorizontal, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(platforms, key = { it }) { platform ->
+                            val selected = selectedPlatform == platform
+                            AppChip(
+                                selected = selected,
+                                onClick = { selectedPlatform = platform },
+                                label = { Text(platformLabel(platform), style = MiuixTheme.textStyles.body2, maxLines = 1) },
+                                leadingIcon = if (selected) {
+                                    { Icon(Lucide.Sparkles, null, Modifier.size(16.dp)) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     }
                     IconButton(
                         onClick = viewModel::loadRecommendations,
                         enabled = !state.recommendationsLoading && !state.recommendationsLoadingMore,
                     ) {
-                        Icon(Lucide.RefreshCw, "刷新推荐")
+                        Icon(Lucide.RefreshCw, "刷新推荐", Modifier.size(20.dp))
                     }
                 }
                 RecommendationContent(selectedRecommendation, state, viewModel, contentPadding)
@@ -121,30 +135,39 @@ private fun RecommendationContent(
     viewModel: MusicTogetherViewModel,
     contentPadding: PaddingValues,
 ) {
+    val bottomInset = contentPadding.calculateBottomPadding()
     if (recommendation == null) {
-        RecommendationStatus(text = "暂无可用推荐")
+        AppEmptyState(
+            icon = Lucide.Sparkles,
+            title = "暂无可用推荐",
+            modifier = Modifier.padding(bottom = bottomInset),
+        )
         return
     }
     var tencentView by remember(recommendation.platform) { mutableStateOf("tracks") }
     Column(Modifier.fillMaxSize()) {
         if (recommendation.platform == "tencent") {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.PageHorizontal, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val tracksSelected = tencentView == "tracks"
+                val playlistsSelected = tencentView == "playlists"
                 AppChip(
+                    selected = tracksSelected,
                     onClick = { tencentView = "tracks" },
-                    label = { Text("雷达歌曲") },
-                    leadingIcon = if (tencentView == "tracks") {
+                    label = { Text("雷达歌曲", style = MiuixTheme.textStyles.body2, maxLines = 1) },
+                    leadingIcon = if (tracksSelected) {
                         { Icon(Lucide.Check, null, Modifier.size(16.dp)) }
                     } else {
                         null
                     },
                 )
                 AppChip(
+                    selected = playlistsSelected,
                     onClick = { tencentView = "playlists" },
-                    label = { Text("推荐歌单") },
-                    leadingIcon = if (tencentView == "playlists") {
+                    label = { Text("推荐歌单", style = MiuixTheme.textStyles.body2, maxLines = 1) },
+                    leadingIcon = if (playlistsSelected) {
                         { Icon(Lucide.Check, null, Modifier.size(16.dp)) }
                     } else {
                         null
@@ -186,16 +209,22 @@ private fun RecommendationTrackList(
     contentPadding: PaddingValues,
 ) {
     val queueKeys = rememberQueueKeys(state)
+    val bottomInset = contentPadding.calculateBottomPadding()
     if (recommendation.tracks.isEmpty()) {
-        RecommendationStatus(
-            text = recommendationEmptyText(recommendation, "平台暂时没有返回推荐歌曲"),
-            action = recommendationRetry(recommendation, viewModel),
+        val retry = recommendationRetry(recommendation, viewModel)
+        AppEmptyState(
+            icon = if (retry != null) Lucide.CircleAlert else Lucide.Sparkles,
+            title = if (retry != null) "推荐暂不可用" else "暂无推荐歌曲",
+            summary = recommendationEmptyText(recommendation, "平台暂时没有返回推荐歌曲"),
+            actionText = if (retry != null) "重试" else null,
+            onAction = retry,
+            modifier = Modifier.padding(bottom = bottomInset),
         )
         return
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp + contentPadding.calculateBottomPadding()),
+        modifier = Modifier.fillMaxSize().overScrollVertical(),
+        contentPadding = PaddingValues(top = 4.dp, bottom = AppSpacing.ListBottom + bottomInset),
     ) {
         items(recommendation.tracks, key = { it.queueIdentity() }) { track ->
             MusicTrackItem(track = track, state = state, viewModel = viewModel, queueKeys = queueKeys)
@@ -213,16 +242,22 @@ private fun RecommendationPlaylistList(
     contentPadding: PaddingValues,
 ) {
     val navigator = LocalAppNavigator.current
+    val bottomInset = contentPadding.calculateBottomPadding()
     if (recommendation.playlists.isEmpty()) {
-        RecommendationStatus(
-            text = recommendationEmptyText(recommendation, "平台暂时没有返回推荐歌单"),
-            action = recommendationRetry(recommendation, viewModel),
+        val retry = recommendationRetry(recommendation, viewModel)
+        AppEmptyState(
+            icon = if (retry != null) Lucide.CircleAlert else Lucide.Sparkles,
+            title = if (retry != null) "推荐暂不可用" else "暂无推荐歌单",
+            summary = recommendationEmptyText(recommendation, "平台暂时没有返回推荐歌单"),
+            actionText = if (retry != null) "重试" else null,
+            onAction = retry,
+            modifier = Modifier.padding(bottom = bottomInset),
         )
         return
     }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp + contentPadding.calculateBottomPadding()),
+        modifier = Modifier.fillMaxSize().overScrollVertical(),
+        contentPadding = PaddingValues(top = 4.dp, bottom = AppSpacing.ListBottom + bottomInset),
     ) {
         items(recommendation.playlists, key = { "${it.source}:${it.id}" }) { playlist ->
             PlaylistRow(playlist) { navigator.openPlaylist(playlist) }
@@ -253,50 +288,21 @@ private fun LazyListScope.recommendationLoadMoreItem(
     viewModel: MusicTogetherViewModel,
 ) {
     if (!canLoadMore) return
-    item {
-        AppTextAction(
-            onClick = viewModel::loadMoreRecommendations,
-            enabled = !state.recommendationsLoadingMore,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        ) {
-            if (state.recommendationsLoadingMore) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            } else {
-                Text(if (state.recommendationsError != null) "加载失败，点击重试" else "继续加载")
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecommendationStatus(
-    text: String,
-    loading: Boolean = false,
-    action: (() -> Unit)? = null,
-) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (loading) {
-            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
-        } else {
-            Icon(
-                if (action == null) Lucide.Sparkles else Lucide.CircleAlert,
-                contentDescription = null,
-                modifier = Modifier.size(32.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    item(key = "load-more") {
+        when {
+            state.recommendationsLoadingMore -> AppListLoadingFooter()
+            state.recommendationsError != null -> AppListErrorFooter(
+                "加载失败，点击重试",
+                viewModel::loadMoreRecommendations,
             )
-        }
-        Text(
-            text = text,
-            modifier = Modifier.padding(top = 12.dp),
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-        )
-        action?.let {
-            MiuixTextButton(text = "重试", onClick = it, modifier = Modifier.padding(top = 4.dp))
+            else -> Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                AppTextAction(onClick = viewModel::loadMoreRecommendations) {
+                    Text("继续加载", style = MiuixTheme.textStyles.body2)
+                }
+            }
         }
     }
 }

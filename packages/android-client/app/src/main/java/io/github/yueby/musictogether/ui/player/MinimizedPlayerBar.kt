@@ -185,6 +185,8 @@ internal fun MinimizedPlayerBar(
                         placeholderIconSize = 21.dp,
                         contentDescription = track?.title,
                         modifier = Modifier.matchParentSize(),
+                        platformBadge = false,
+                        onDarkSurface = false,
                     )
                 }
                 Box(

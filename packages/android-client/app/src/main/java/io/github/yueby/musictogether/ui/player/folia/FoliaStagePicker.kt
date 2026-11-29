@@ -58,12 +58,16 @@ internal fun FoliaStagePicker(selected: FoliaStageMode, onSelect: (FoliaStageMod
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Box(Modifier.fillMaxWidth().clickable { onSelect(mode) }.padding(16.dp)) {
-                        Column {
-                            Text(mode.label, color = Color.White, fontSize = 18.sp)
-                            Text(if (mode == selected) "当前舞台" else "点按切换", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onSelect(mode) }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(mode.label, color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(if (mode == selected) "当前舞台" else "点按切换", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp, maxLines = 1)
                         }
-                        if (mode == selected) Icon(Lucide.Check, "当前舞台", Modifier.align(Alignment.CenterEnd).size(20.dp), tint = Color.White)
+                        if (mode == selected) Icon(Lucide.Check, "当前舞台", Modifier.size(20.dp), tint = Color.White)
                     }
                 }
             }

@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
@@ -25,13 +27,24 @@ fun AppDialog(
     confirmText: String,
     onConfirm: () -> Unit,
     confirmEnabled: Boolean = true,
+    destructive: Boolean = false,
     dismissText: String? = "取消",
     content: @Composable () -> Unit,
 ) {
+    val confirmColors = if (destructive) {
+        ButtonDefaults.textButtonColors(
+            color = MiuixTheme.colorScheme.error,
+            disabledColor = MiuixTheme.colorScheme.error.copy(alpha = 0.38f),
+            textColor = Color.White,
+            disabledTextColor = Color.White.copy(alpha = 0.6f),
+        )
+    } else {
+        ButtonDefaults.textButtonColorsPrimary()
+    }
     WindowDialog(
         show = true,
         title = title,
-        backgroundColor = LocalAppPageBackground.current,
+        backgroundColor = appOverlaySurfaceColor(),
         onDismissRequest = onDismissRequest,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -50,7 +63,7 @@ fun AppDialog(
                     onClick = onConfirm,
                     enabled = confirmEnabled,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = confirmColors,
                 )
             }
         }

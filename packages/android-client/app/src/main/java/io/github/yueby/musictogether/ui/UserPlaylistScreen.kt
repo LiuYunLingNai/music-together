@@ -97,7 +97,7 @@ internal fun UserPlaylistScreen(
             )
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = PaddingValues(bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = io.github.yueby.musictogether.ui.designsystem.AppSpacing.ListBottom),
             ) {
                 item(key = "header") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -115,6 +115,8 @@ internal fun UserPlaylistScreen(
                                     "${detail.tracks.size} 首 · 账户歌单",
                                     style = MiuixTheme.textStyles.body2,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -159,12 +161,17 @@ internal fun UserPlaylistScreen(
             title = "删除歌单",
             onDismissRequest = { deleting = false },
             confirmText = "删除",
+            destructive = true,
             onConfirm = {
                 deleting = false
                 viewModel.deleteUserPlaylist(id, onDeleted = onBack)
             },
         ) {
-            Text("「$name」将被永久删除，歌单中的歌曲不会受影响。", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(
+                "「$name」将被永久删除，歌单中的歌曲不会受影响。",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
         }
     }
 }

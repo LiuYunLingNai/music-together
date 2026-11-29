@@ -12,6 +12,7 @@ import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.User
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +22,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,10 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
@@ -44,6 +48,7 @@ import io.github.yueby.musictogether.model.UserPlaylistAccess
 import io.github.yueby.musictogether.model.offlineDownloadKey
 import io.github.yueby.musictogether.model.queueIdentity
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
+import io.github.yueby.musictogether.ui.designsystem.AppRadii
 import io.github.yueby.musictogether.ui.designsystem.AppTextField
 import io.github.yueby.musictogether.ui.player.DropdownMenu
 import io.github.yueby.musictogether.ui.player.DropdownMenuItem
@@ -67,6 +72,7 @@ internal fun MusicTrackItem(
     queueKeys: Set<String>,
     modifier: Modifier = Modifier,
     index: Int? = null,
+    highlightTopRank: Boolean = false,
     userPlaylistId: String? = null,
     multiLine: Boolean = false,
 ) {
@@ -83,19 +89,22 @@ internal fun MusicTrackItem(
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        index?.let {
+        index?.let { rank ->
+            val topRank = highlightTopRank && rank <= 3
             Text(
-                text = it.toString(),
-                modifier = Modifier.width(30.dp),
+                text = rank.toString(),
+                modifier = Modifier.widthIn(min = 28.dp).padding(end = 8.dp),
                 textAlign = TextAlign.Center,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
+                fontWeight = if (topRank) FontWeight.Bold else FontWeight.Medium,
+                color = if (topRank) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
             )
         }
-        TrackCover(track = track, size = 48.dp, cornerRadius = 9.dp)
+        TrackCover(track = track, size = 48.dp, cornerRadius = AppRadii.CoverMedium)
         Column(
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 track.title,
@@ -147,9 +156,15 @@ internal fun MusicTrackItem(
 private fun TrackVipBadge() {
     Text(
         "VIP",
-        style = MiuixTheme.textStyles.footnote2,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        fontSize = 9.5.sp,
+        lineHeight = 11.sp,
         color = MiuixTheme.colorScheme.primary,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
     )
 }
 
@@ -329,16 +344,27 @@ internal fun AddToUserPlaylistDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 viewModel.addToUserPlaylist(playlist.id, tracks)
                                 onDismiss()
                             }
-                            .padding(vertical = 10.dp),
+                            .padding(horizontal = 4.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         UserPlaylistCover(playlist.cover, size = 40.dp)
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Column(
+                            Modifier.weight(1f).padding(start = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                playlist.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.Medium,
+                            )
                             Text(
                                 "${playlist.trackCount} 首",
                                 style = MiuixTheme.textStyles.footnote1,

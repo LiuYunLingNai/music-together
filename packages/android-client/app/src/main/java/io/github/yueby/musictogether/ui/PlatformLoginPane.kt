@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +37,7 @@ import io.github.yueby.musictogether.model.MyPlatformAuth
 import io.github.yueby.musictogether.model.PlatformAuthStatus
 import io.github.yueby.musictogether.model.QrLoginState
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
+import io.github.yueby.musictogether.ui.designsystem.appRaisedSurfaceColor
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
@@ -170,41 +174,55 @@ internal fun QrLoginDialog(qr: QrLoginState, viewModel: MusicTogetherViewModel) 
         onConfirm = if (canRefresh) ({ viewModel.requestQrLogin(qr.platform) }) else viewModel::closeQrLogin,
         dismissText = if (canRefresh) "关闭" else null,
     ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    if (qr.platform == "tencent") "使用手机 QQ 扫描二维码" else "使用${platformLabel(qr.platform)} App 扫描二维码",
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Box(
-                    Modifier.size(240.dp).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.White),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when {
-                        qr.loading -> CircularProgressIndicator()
-                        bitmap != null -> Image(
-                            bitmap = bitmap,
-                            contentDescription = "登录二维码",
-                            modifier = Modifier.fillMaxSize().padding(8.dp),
-                        )
-                        !qr.imageData.isNullOrBlank() -> AsyncImage(
-                            model = qr.imageData,
-                            contentDescription = "登录二维码",
-                            modifier = Modifier.fillMaxSize().padding(8.dp),
-                            contentScale = ContentScale.Fit,
-                        )
-                        else -> Text("二维码生成失败", color = androidx.compose.ui.graphics.Color.DarkGray)
-                    }
+        val hasQrImage = !qr.loading && (bitmap != null || !qr.imageData.isNullOrBlank())
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                if (qr.platform == "tencent") "使用手机 QQ 扫描二维码" else "使用${platformLabel(qr.platform)} App 扫描二维码",
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Box(
+                Modifier
+                    .size(220.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (hasQrImage) Color.White else appRaisedSurfaceColor()),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    qr.loading -> CircularProgressIndicator()
+                    bitmap != null -> Image(
+                        bitmap = bitmap,
+                        contentDescription = "登录二维码",
+                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                    )
+                    !qr.imageData.isNullOrBlank() -> AsyncImage(
+                        model = qr.imageData,
+                        contentDescription = "登录二维码",
+                        modifier = Modifier.fillMaxSize().padding(8.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                    else -> Text(
+                        "二维码生成失败",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
                 }
-                Text(
-                    statusText,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                    color = if (qr.status == 800) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                )
             }
+            Text(
+                statusText,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                style = MiuixTheme.textStyles.body2,
+                color = if (qr.status == 800) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 

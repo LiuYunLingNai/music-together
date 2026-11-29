@@ -171,10 +171,10 @@ private fun QueueTrackRow(
             .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TrackCover(track = track, size = 48.dp, cornerRadius = 9.dp)
+        TrackCover(track = track, size = 48.dp, cornerRadius = io.github.yueby.musictogether.ui.designsystem.AppRadii.CoverMedium)
         Column(
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 track.title,
@@ -184,16 +184,19 @@ private fun QueueTrackRow(
                 fontWeight = FontWeight.Medium,
                 color = if (current) primary else MiuixTheme.colorScheme.onSurface,
             )
-            Text(
-                listOfNotNull(
-                    track.artist.joinToString(" / ").takeIf { it.isNotBlank() },
-                    track.requestedBy?.let { "$it 点歌" },
-                ).joinToString(" · "),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                TrackPlatformBadge(track.source)
+                Text(
+                    listOfNotNull(
+                        track.artist.joinToString(" / ").takeIf { it.isNotBlank() },
+                        track.requestedBy?.let { "$it 点歌" },
+                    ).joinToString(" · "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
         }
         if (current) Icon(Lucide.AudioLines, "当前播放", Modifier.size(18.dp), tint = primary)
         Box {
@@ -249,12 +252,17 @@ internal fun QueueClearAction(room: RoomState, viewModel: MusicTogetherViewModel
             title = "清空播放队列",
             onDismissRequest = { confirm = false },
             confirmText = "清空",
+            destructive = true,
             onConfirm = {
                 confirm = false
                 viewModel.clearQueue()
             },
         ) {
-            Text("将移除队列中的 ${room.queue.size} 首歌曲，此操作无法撤销。")
+            Text(
+                "将移除队列中的 ${room.queue.size} 首歌曲，此操作无法撤销。",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
         }
     }
 }

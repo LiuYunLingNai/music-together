@@ -32,6 +32,7 @@ import io.github.yueby.musictogether.model.Track
 import io.github.yueby.musictogether.ui.TrackPlatformBadge
 import io.github.yueby.musictogether.ui.rememberCoverImageRequest
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CoverFadeEasing = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
 
@@ -48,6 +49,7 @@ internal fun PlayerArtwork(
     modifier: Modifier = Modifier,
     decodeSize: Int? = null,
     platformBadge: Boolean = true,
+    onDarkSurface: Boolean = true,
 ) {
     val src = track?.cover?.takeIf(String::isNotBlank)
     var base by remember { mutableStateOf<String?>(null) }
@@ -57,6 +59,8 @@ internal fun PlayerArtwork(
     val visibleBase = base.takeIf { src != null && failed != src }
     val fade = remember(incoming) { Animatable(0f) }
     val handoff = LocalPlayerDisplaySettings.current.songHandoff
+    val placeholderBg = if (onDarkSurface) Color.White.copy(alpha = 0.10f) else MiuixTheme.colorScheme.surfaceContainerHigh
+    val placeholderTint = if (onDarkSurface) Color.White.copy(alpha = 0.62f) else MiuixTheme.colorScheme.onSurfaceVariantSummary
     LaunchedEffect(incoming, loaded) {
         if (incoming != null && loaded == incoming) {
             if (handoff) fade.animateTo(1f, tween(500, easing = CoverFadeEasing)) else fade.snapTo(1f)
@@ -71,7 +75,7 @@ internal fun PlayerArtwork(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(cornerRadius))
-                .background(Color.White.copy(alpha = 0.10f)),
+                .background(placeholderBg),
             contentAlignment = Alignment.Center,
         ) {
             if (visibleBase == null && incoming == null) {
@@ -79,7 +83,7 @@ internal fun PlayerArtwork(
                     Lucide.Disc3,
                     contentDescription = contentDescription,
                     modifier = Modifier.size(placeholderIconSize),
-                    tint = Color.White.copy(alpha = 0.62f),
+                    tint = placeholderTint,
                 )
             }
             for (url in listOfNotNull(visibleBase, incoming).distinct()) {

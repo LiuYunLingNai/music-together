@@ -10,9 +10,13 @@ import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.UserRound
 import io.github.yueby.musictogether.ui.designsystem.AppChip
+import io.github.yueby.musictogether.ui.designsystem.AppTag
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,44 +94,78 @@ internal fun AccountSection(state: AppState, viewModel: MusicTogetherViewModel) 
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    if (profile?.avatarUrl != null) {
-                        AsyncImage(
-                            model = profile.avatarUrl,
-                            contentDescription = "头像",
-                            modifier = Modifier.size(64.dp).clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .then(
+                            if (profile != null) {
+                                Modifier.clickable(enabled = !state.accountBusy) { avatarPicker.launch("image/*") }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(MiuixTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             Lucide.UserRound,
                             contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.size(30.dp),
+                            tint = MiuixTheme.colorScheme.onSecondaryContainer,
                         )
+                        if (profile?.avatarUrl != null) {
+                            AsyncImage(
+                                model = profile.avatarUrl,
+                                contentDescription = "头像",
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
                     }
                     if (profile != null) {
-                        IconButton(
-                            onClick = { avatarPicker.launch("image/*") },
-                            enabled = !state.accountBusy,
-                            modifier = Modifier.align(Alignment.BottomEnd).size(30.dp),
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                                .border(1.dp, MiuixTheme.colorScheme.dividerLine, CircleShape),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Lucide.Camera, "上传头像", Modifier.size(18.dp))
+                            Icon(
+                                Lucide.Camera,
+                                contentDescription = "上传头像",
+                                modifier = Modifier.size(13.dp),
+                                tint = MiuixTheme.colorScheme.onSurface.copy(alpha = if (state.accountBusy) 0.38f else 1f),
+                            )
                         }
                     }
                 }
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(profile?.nickname ?: "访客身份", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        profile?.nickname ?: "访客身份",
+                        style = MiuixTheme.textStyles.title3,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         profile?.id ?: "保存昵称后生成账号 ID",
-                        style = MiuixTheme.textStyles.paragraph,
+                        style = MiuixTheme.textStyles.body2,
                         fontFamily = FontFamily.Monospace,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (profile?.role == "admin") AppChip(onClick = {}, label = { Text("服务器管理员") })
+                    if (profile?.role == "admin") {
+                        AppTag("服务器管理员", Modifier.padding(top = 4.dp))
+                    }
                 }
                 if (state.accountLoading || state.accountBusy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             }
@@ -354,7 +392,8 @@ internal fun AdminManagementSection(state: AppState, viewModel: MusicTogetherVie
         AppDialog(
             onDismissRequest = { confirmation = null },
             title = if (action is AdminConfirmation.DeleteUser) "删除账号" else "解散房间",
-            confirmText = "确认",
+            confirmText = if (action is AdminConfirmation.DeleteUser) "删除" else "解散",
+            destructive = true,
             onConfirm = {
                 when (action) {
                     is AdminConfirmation.DeleteUser -> viewModel.deleteAdminUser(action.user.id)
@@ -362,7 +401,13 @@ internal fun AdminManagementSection(state: AppState, viewModel: MusicTogetherVie
                 }
                 confirmation = null
             },
-        ) { Text(action.message) }
+        ) {
+            Text(
+                action.message,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
     }
 }
 
@@ -426,16 +471,33 @@ private fun AdminUserCard(
     onResetPassword: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val canDelete = !working && user.id != currentUserId
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(user.nickname.ifBlank { "未设置昵称" }, fontWeight = FontWeight.SemiBold)
-                    Text(user.id, fontFamily = FontFamily.Monospace, style = MiuixTheme.textStyles.paragraph)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        user.nickname.ifBlank { "未设置昵称" },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        user.id,
+                        fontFamily = FontFamily.Monospace,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (user.role == "admin") AppChip(onClick = {}, label = { Text("管理员") })
-                IconButton(onClick = onDelete, enabled = !working && user.id != currentUserId) {
-                    Icon(Lucide.Trash2, "删除账号", tint = MiuixTheme.colorScheme.error)
+                if (user.role == "admin") AppTag("管理员")
+                IconButton(onClick = onDelete, enabled = canDelete) {
+                    Icon(
+                        Lucide.Trash2,
+                        "删除账号",
+                        tint = MiuixTheme.colorScheme.error.copy(alpha = if (canDelete) 1f else 0.35f),
+                    )
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
