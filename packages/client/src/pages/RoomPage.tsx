@@ -3,10 +3,15 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { EVENTS, ERROR_CODE, TIMING, type VoteAction } from '@music-together/shared'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { toast } from 'sonner'
-import { Loader2, PanelLeftOpen, PanelRightOpen } from 'lucide-react'
+import { Flame, Loader2, MessageSquare } from 'lucide-react'
 import { InteractionGate } from '@/components/InteractionGate'
 import { GlobalBackground } from '@/components/GlobalBackground'
 import { AudioPlayer } from '@/components/Player/AudioPlayer'
+import { StageSwitcher } from '@/components/Player/stages/StageSwitcher'
+import { isFoliaModeId } from '@/components/Player/folia/registry'
+import { resolveStageFamily, type StageMode } from '@/components/Player/stages/registry'
+import { useVisualStageSupport } from '@/hooks/useVisualStageSupport'
+import { runViewTransition } from '@/lib/viewTransition'
 import { ChatPanel } from '@/components/Chat/ChatPanel'
 import { HotSongsPanel } from '@/components/Room/HotSongsPanel'
 import { RoomHeader } from '@/components/Room/RoomHeader'
@@ -21,9 +26,8 @@ import { ManualFallbackDialog } from '@/components/Overlays/ManualFallbackDialog
 import { PlaybackFailureDialog } from '@/components/Overlays/PlaybackFailureDialog'
 import { PasswordDialog } from '@/components/Lobby/PasswordDialog'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+import { OdometerNumber } from '@/components/ui/odometer-number'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { passwordErrorText } from '@/lib/passwordErrorText'
 import { isAudioUnlocked, unlockAudio } from '@/lib/audioUnlock'
 import { SERVER_URL } from '@/lib/config'
@@ -40,7 +44,6 @@ import { AbilityContext } from '@/providers/ability-context'
 import { useClockSync } from '@/hooks/useClockSync'
 import { storage } from '@/lib/storage'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { resolveStageFamily } from '@/components/Player/stages/registry'
 import { usePlayerStore } from '@/stores/playerStore'
 
 /** Invisible component that runs NTP clock-sync only while in a room. */
@@ -235,7 +238,7 @@ function RoomSidePanel({ side, label, width, children }: RoomSidePanelProps) {
       exit={{ opacity: 0, x: offset }}
       transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: 'easeOut' }}
       className={cn(
-        'mt-room-side-panel absolute bottom-[clamp(18px,3vh,32px)] top-[clamp(18px,3vh,32px)] z-30',
+        'mt-room-side-panel absolute bottom-[clamp(16px,2.5vh,28px)] top-[68px] z-30',
         side === 'left' && 'left-[clamp(12px,2vw,24px)]',
         side === 'right' && 'right-[clamp(12px,2vw,24px)]',
       )}
@@ -256,10 +259,28 @@ export default function RoomPage() {
   const { leaveRoom, updateSettings, setUserRole, kickUser, unbanUser } = useRoom()
   const { play, pause, seek, requestSeek, next, prev } = usePlayer()
   const { addTrack, insertAfterCurrent, removeTrack, reorderTracks, updateBilibiliMetadata, clearQueue } = useQueue()
-  // folia 舞台激活时播放列表走浮岛（浮岛本体在 FoliaPlayerStage 内渲染，
-  // 这里的 QueueDrawer 只作为 island 占位避免双份 DOM；其余舞台用抽屉）。
-  const storedStage = useSettingsStore((s) => s.visualStage)
-  const isFoliaStage = resolveStageFamily(storedStage) === 'folia'
+  const setVisualStage = useSettingsStore((s) => s.setVisualStage)
+  const setFoliaSettings = useSettingsStore((s) => s.setFoliaSettings)
+  const { disabled: visualDisabled, effectiveVisualStage } = useVisualStageSupport()
+  const activeStageFamily = resolveStageFamily(effectiveVisualStage)
+  const activeStageMode: StageMode = activeStageFamily !== null ? (effectiveVisualStage as StageMode) : 'classic'
+  const isFoliaStage = activeStageFamily === 'folia'
+
+  const handleSelectStage = useCallback(
+    (next: StageMode, origin?: { x: number; y: number }) => {
+      if (visualDisabled) return
+      const commit = () => {
+        setVisualStage(next)
+        if (isFoliaModeId(next)) setFoliaSettings({ lyricMode: next, randomMode: false })
+      }
+      if (origin && resolveStageFamily(next) !== activeStageFamily) {
+        runViewTransition(commit, { kind: 'iris', origin })
+      } else {
+        commit()
+      }
+    },
+    [visualDisabled, setVisualStage, setFoliaSettings, activeStageFamily],
+  )
 
   const room = useRoomStore((s) => s.room)
   const chatOpen = useChatStore((s) => s.isChatOpen)
@@ -286,9 +307,11 @@ export default function RoomPage() {
   const [accountsOpen, setAccountsOpen] = useState(false)
   const artistPageOpen = useArtistPageStore((s) => s.target !== null)
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined)
-  const [hotSongsOpen, setHotSongsOpen] = useState(true)
+  // Default collapsed so the full-bleed cover & lyrics stage stays centered on entry;
+  // desktop users can reveal hot songs anytime via the left edge breathing handle.
+  const [hotSongsOpen, setHotSongsOpen] = useState(false)
   const [hotSongsMobileOpen, setHotSongsMobileOpen] = useState(false)
-  const { activeVote, startVote, castVote } = useVote()
+  const { activeVote, voteOutcome, startVote, castVote } = useVote()
   const hotSongsPanelVisible = showDesktopHotSongs && hotSongsOpen
   const chatPanelVisible = showDesktopChat && chatOpen
   const playerStageStyle = {
@@ -552,6 +575,20 @@ export default function RoomPage() {
     }
   }, [socket])
 
+  // Global Ctrl+K / Cmd+K shortcut to open track search from the full-bleed room stage.
+  useEffect(() => {
+    if (!supportsDesktopShortcuts) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+      if (event.key.toLowerCase() !== 'k') return
+      if (settingsOpen || accountsOpen || passwordNeeded || artistPageOpen) return
+      event.preventDefault()
+      setSearchOpen((prev) => !prev)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [supportsDesktopShortcuts, settingsOpen, accountsOpen, passwordNeeded, artistPageOpen])
+
   const handleLeaveRoom = useCallback(() => {
     isLeavingRef.current = true
     leaveRoom()
@@ -619,106 +656,103 @@ export default function RoomPage() {
         className="mt-room-page mt-page-surface"
       >
         <GlobalBackground roomScoped />
-        <div className="flex h-dvh flex-col bg-transparent">
+        <div className="relative h-dvh w-full overflow-hidden bg-transparent" style={playerStageStyle}>
+          <div className="mt-player-stage h-full w-full">
+            <AudioPlayer
+              onPlay={play}
+              onPause={pause}
+              onSeek={seek}
+              onLyricSeek={requestSeek}
+              onNext={next}
+              onPrev={prev}
+              onOpenChat={toggleChat}
+              onOpenQueue={() => setQueueOpen(true)}
+              queueOpen={queueOpen}
+              onQueueOpenChange={setQueueOpen}
+              chatUnreadCount={chatUnreadCount}
+              activeVote={activeVote}
+              voteOutcome={voteOutcome}
+              onCastVote={castVote}
+              onStartVote={startVote}
+              hideStageSwitcher
+            />
+          </div>
+
           <RoomHeader
             onOpenSearch={() => setSearchOpen(true)}
             onOpenChat={openChat}
             onOpenSettings={() => setSettingsOpen(true)}
+            onOpenPlayerSettings={handleOpenPlayerSettings}
             onOpenAccounts={() => setAccountsOpen(true)}
             onOpenMembers={handleOpenMembers}
             onOpenHotSongs={openHotSongs}
             onLeaveRoom={handleLeaveRoom}
             chatUnreadCount={chatUnreadCount}
+            stageSwitcher={
+              !visualDisabled ? <StageSwitcher mode={activeStageMode} onSelect={handleSelectStage} /> : undefined
+            }
           />
 
-          <div className="relative flex min-h-0 flex-1 overflow-hidden p-2 md:p-3 lg:p-4">
-            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-              <div className="relative min-h-0 flex-1" style={playerStageStyle}>
-                <div className="mt-player-stage h-full min-h-0">
-                  <AudioPlayer
-                    onPlay={play}
-                    onPause={pause}
-                    onSeek={seek}
-                    onLyricSeek={requestSeek}
-                    onNext={next}
-                    onPrev={prev}
-                    onOpenChat={toggleChat}
-                    onOpenQueue={() => setQueueOpen(true)}
-                    onOpenSettings={handleOpenPlayerSettings}
-                    queueOpen={queueOpen}
-                    onQueueOpenChange={setQueueOpen}
-                    chatUnreadCount={chatUnreadCount}
-                    activeVote={activeVote}
-                    onCastVote={castVote}
-                    onStartVote={startVote}
-                  />
+          <AnimatePresence initial={false}>
+            {hotSongsPanelVisible ? (
+              <RoomSidePanel key="hot-songs" side="left" label="热歌榜" width={HOT_SONGS_PANEL_WIDTH}>
+                <HotSongsPanel
+                  roomId={room?.id ?? ''}
+                  onAddTrack={addTrack}
+                  onCollapse={() => setHotSongsOpen(false)}
+                />
+              </RoomSidePanel>
+            ) : null}
+          </AnimatePresence>
+
+          <AnimatePresence initial={false}>
+            {chatPanelVisible ? (
+              <RoomSidePanel key="chat" side="right" label="聊天" width={CHAT_PANEL_WIDTH}>
+                <div className="mt-card flex h-full w-full flex-col overflow-hidden rounded-2xl">
+                  <ChatPanel onCollapse={() => setChatOpen(false)} />
                 </div>
+              </RoomSidePanel>
+            ) : null}
+          </AnimatePresence>
 
-                <AnimatePresence initial={false}>
-                  {hotSongsPanelVisible ? (
-                    <RoomSidePanel key="hot-songs" side="left" label="热歌榜" width={HOT_SONGS_PANEL_WIDTH}>
-                      <HotSongsPanel
-                        roomId={room?.id ?? ''}
-                        onAddTrack={addTrack}
-                        onCollapse={() => setHotSongsOpen(false)}
-                      />
-                    </RoomSidePanel>
-                  ) : null}
-                </AnimatePresence>
+          {showDesktopHotSongs && !hotSongsOpen ? (
+            <button
+              type="button"
+              className="mt-edge-handle mt-edge-handle--left"
+              onClick={openHotSongs}
+              aria-label="展开热歌榜"
+            >
+              <span aria-hidden="true" className="mt-edge-handle__bar" />
+              <span aria-hidden="true" className="mt-edge-handle__pill">
+                <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" />
+                <span>展开热歌榜</span>
+              </span>
+            </button>
+          ) : null}
 
-                <AnimatePresence initial={false}>
-                  {chatPanelVisible ? (
-                    <RoomSidePanel key="chat" side="right" label="聊天" width={CHAT_PANEL_WIDTH}>
-                      <div className="mt-card flex h-full w-full flex-col overflow-hidden rounded-2xl">
-                        <ChatPanel onCollapse={() => setChatOpen(false)} />
-                      </div>
-                    </RoomSidePanel>
-                  ) : null}
-                </AnimatePresence>
-
-                {showDesktopHotSongs && !hotSongsOpen ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="icon"
-                        className="absolute left-3 top-1/2 z-20 -translate-y-1/2 border border-border/60 bg-background/80 shadow-lg backdrop-blur-sm"
-                        onClick={openHotSongs}
-                        aria-label="展开热歌榜"
-                      >
-                        <PanelLeftOpen className="h-4 w-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="right">展开热歌榜</TooltipContent>
-                  </Tooltip>
+          {showDesktopChat && !chatOpen ? (
+            <button
+              type="button"
+              className="mt-edge-handle mt-edge-handle--right"
+              onClick={openChat}
+              aria-label={chatUnreadCount > 0 ? `展开聊天（${chatUnreadCount} 条未读）` : '展开聊天'}
+            >
+              <span
+                aria-hidden="true"
+                className="mt-edge-handle__bar"
+                data-unread={chatUnreadCount > 0 ? 'true' : undefined}
+              />
+              <span aria-hidden="true" className="mt-edge-handle__pill">
+                <span>展开聊天</span>
+                {chatUnreadCount > 0 ? (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-primary-foreground">
+                    <OdometerNumber value={chatUnreadCount} max={99} />
+                  </span>
                 ) : null}
-
-                {showDesktopChat && !chatOpen ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="icon"
-                        className="absolute right-3 top-1/2 z-20 -translate-y-1/2 border border-border/60 bg-background/80 shadow-lg backdrop-blur-sm"
-                        onClick={openChat}
-                        aria-label="展开聊天"
-                      >
-                        <PanelRightOpen className="h-4 w-4" />
-                        {chatUnreadCount > 0 ? (
-                          <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
-                            {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
-                          </span>
-                        ) : null}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="left">展开聊天</TooltipContent>
-                  </Tooltip>
-                ) : null}
-              </div>
-            </div>
-          </div>
+                <MessageSquare className="h-3.5 w-3.5 shrink-0 text-primary" />
+              </span>
+            </button>
+          ) : null}
 
           {/* Narrow layouts: hot songs drawer from bottom */}
           <Drawer open={hotSongsMobileOpen} onOpenChange={setHotSongsMobileOpen}>

@@ -1,8 +1,11 @@
 import { Component, Suspense, lazy, useCallback, useMemo, type ReactNode } from 'react'
 import { useSettingsStore } from '@/stores/settingsStore'
 import type { VoteAction, VoteState } from '@music-together/shared'
+import type { VoteOutcome } from '@/hooks/useVote'
 import { useVisualStageSupport } from '@/hooks/useVisualStageSupport'
+import { runViewTransition } from '@/lib/viewTransition'
 import { ClassicPlayerStage } from './classic/ClassicPlayerStage'
+import { RoomReactionsOverlay } from './RoomReactionsOverlay'
 import { StageSwitcher } from './stages/StageSwitcher'
 import type { StageMode } from './stages/registry'
 import { detectDefaultQuality, type VisualQuality } from './stages/RenderPolicy'
@@ -96,11 +99,14 @@ interface AudioPlayerProps {
   onOpenSettings?: () => void
   chatUnreadCount: number
   activeVote: VoteState | null
+  voteOutcome?: VoteOutcome
   onCastVote: (approve: boolean) => void
   onStartVote: (action: VoteAction, payload?: Record<string, unknown>) => void
   /** 播放列表浮层的开关状态（folia 舞台把抽屉替换为播放栏浮岛时渲染它）。 */
   queueOpen?: boolean
   onQueueOpenChange?: (open: boolean) => void
+  /** 当外层顶栏已经托管舞台切换器时，隐藏舞台内部重复切换器避免双层工具栏。 */
+  hideStageSwitcher?: boolean
 }
 
 /**
@@ -167,19 +173,26 @@ export function AudioPlayer(props: AudioPlayerProps) {
    * 「能选但存不下」的静默失败。
    */
   const handleSelectStage = useCallback(
-    (next: StageMode) => {
+    (next: StageMode, origin?: { x: number; y: number }) => {
       // ★ 移动端（触摸设备）**没有**视觉舞台入口，这里也必须拒绝写入。
       //   舞台切换器是唯一入口，但它与设置面板共享 `setVisualStage` ——
       //   只藏菜单不拦写入，任何新入口都会成为绕过入口限制的后门（选了 →
       //   存储变 emily → 回写 effect 再把它改回 classic，表现为"选了没反应"）。
       //   这里显式早退，让"不可用"的语义在所有入口一致。
       if (visualDisabled) return
-      setVisualStage(next)
-      // 手动选具体样式即关掉「每首随机」（上游 handleSetVisualizerMode 的语义），
-      // 否则下一次切歌会立刻把刚选的样式换掉。
-      if (isFoliaModeId(next)) setFoliaSettings({ lyricMode: next, randomMode: false })
+      const commit = () => {
+        setVisualStage(next)
+        // 手动选具体样式即关掉「每首随机」（上游 handleSetVisualizerMode 的语义），
+        // 否则下一次切歌会立刻把刚选的样式换掉。
+        if (isFoliaModeId(next)) setFoliaSettings({ lyricMode: next, randomMode: false })
+      }
+      if (origin && resolveStageFamily(next) !== stageFamily) {
+        runViewTransition(commit, { kind: 'iris', origin })
+      } else {
+        commit()
+      }
     },
-    [setVisualStage, setFoliaSettings, visualDisabled],
+    [setVisualStage, setFoliaSettings, visualDisabled, stageFamily],
   )
 
   const stageProps = {
@@ -194,12 +207,14 @@ export function AudioPlayer(props: AudioPlayerProps) {
     onOpenSettings: props.onOpenSettings,
     chatUnreadCount: props.chatUnreadCount,
     activeVote: props.activeVote,
+    voteOutcome: props.voteOutcome,
     onCastVote: props.onCastVote,
     onStartVote: props.onStartVote,
   } as const
 
   return (
     <div className="relative h-full">
+      <RoomReactionsOverlay />
       {/* 歌词样式工作窗口挂在这里而不是舞台内部：舞台在 `visualStage` 变化时整棵重渲染，
           窗口若挂在里面，切样式就会跟着闪退重进一次。窗口的开关在 store 里；**代码也只在
           真正打开时才拉**（未打开就挂 lazy 组件会让整个窗口 chunk —— 连同各模式面板和
@@ -218,7 +233,7 @@ export function AudioPlayer(props: AudioPlayerProps) {
             容器本身在空置时是 0×0、不会挡指针，所以两种写法**都不会**
             挡住经典舞台的按钮 —— 选前者只是少留一层无意义的 DOM 与一个
             绝对定位层。见 `lib/visualStageSupport.ts`。 */}
-      {!visualDisabled && (
+      {!visualDisabled && !props.hideStageSwitcher && (
         <div className="mt-mineradio-mode-menu absolute top-4 z-30 flex items-center">
           <StageSwitcher mode={stageMode} onSelect={handleSelectStage} />
         </div>

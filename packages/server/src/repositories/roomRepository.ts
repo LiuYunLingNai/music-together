@@ -438,6 +438,7 @@ export class InMemoryRoomRepository implements RoomRepository {
         userCount: room.users.length,
         currentTrackTitle: room.currentTrack?.title ?? null,
         currentTrackArtist: room.currentTrack?.artist.join(', ') ?? null,
+        currentTrackCover: room.currentTrack?.thumbnailCover || room.currentTrack?.cover || null,
       }))
   }
 

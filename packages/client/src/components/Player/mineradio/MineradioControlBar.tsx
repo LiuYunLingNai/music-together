@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { VoteAction, VoteState } from '@music-together/shared'
 import { useRoomStore } from '@/stores/roomStore'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { AnimatePresence } from 'motion/react'
+import type { VoteOutcome } from '@/hooks/useVote'
 import { VoteBanner } from '../../Vote/VoteBanner'
 import { QualityBadge } from '../QualityBadge'
 import { QueueButton, TrackMeta, TransportButtons, TransportProgress, VolumeControl } from '../stages/Transport'
@@ -15,6 +17,7 @@ interface MineradioControlBarProps {
   onPrev: () => void
   onOpenQueue: () => void
   activeVote: VoteState | null
+  voteOutcome?: VoteOutcome
   onCastVote: (approve: boolean) => void
   onStartVote: (action: VoteAction, payload?: Record<string, unknown>) => void
 }
@@ -37,6 +40,7 @@ export function MineradioControlBar({
   onPrev,
   onOpenQueue,
   activeVote,
+  voteOutcome = null,
   onCastVote,
   onStartVote,
 }: MineradioControlBarProps) {
@@ -66,11 +70,13 @@ export function MineradioControlBar({
 
   return (
     <>
-      {activeVote && (
-        <div className="mt-mineradio-vote">
-          <VoteBanner vote={activeVote} onCastVote={onCastVote} />
-        </div>
-      )}
+      <AnimatePresence>
+        {activeVote && (
+          <div className="mt-mineradio-vote">
+            <VoteBanner vote={activeVote} outcome={voteOutcome} onCastVote={onCastVote} />
+          </div>
+        )}
+      </AnimatePresence>
       <div className="mt-mineradio-console">
         <div className="mt-mineradio-console__inner" data-idle={autoFade && idle ? '' : undefined}>
           <TransportProgress disabled={actions.disabled} canSeek={actions.canSeek} onSeek={onSeek} />

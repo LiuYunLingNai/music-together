@@ -58,9 +58,11 @@ export const EVENTS = {
   QUEUE_REMOVE_PLAYED: 'queue:remove_played',
   QUEUE_UPDATED: 'queue:updated',
 
-  // Chat
+  // Chat & live reactions
   CHAT_MESSAGE: 'chat:message',
   CHAT_HISTORY: 'chat:history',
+  /** 房间实时漂浮共鸣表情（轻量可选广播，不持久化，旧客户端忽略）。 */
+  ROOM_REACTION: 'room:reaction',
 
   // Role management
   ROOM_SET_ROLE: 'room:set_role',

@@ -386,6 +386,18 @@ export interface ChatMessage {
   type: 'user' | 'system'
 }
 
+/** 房间实时轻互动表情类型；可选事件，旧客户端安全忽略。 */
+export const ROOM_REACTION_TYPES = ['heart', 'note', 'spark', 'flame'] as const
+export type RoomReactionType = (typeof ROOM_REACTION_TYPES)[number]
+
+export interface RoomReactionEvent {
+  id: string
+  userId: string
+  nickname: string
+  reaction: RoomReactionType
+  timestamp: number
+}
+
 export type VoteAction = 'pause' | 'resume' | 'next' | 'prev' | 'set-mode' | 'play-track' | 'remove-track'
 
 export interface VoteState {
@@ -410,6 +422,8 @@ export interface RoomListItem {
   userCount: number
   currentTrackTitle: string | null
   currentTrackArtist: string | null
+  /** 当前播放曲目的轻量封面地址（优先缩略图）；可选以兼容旧客户端。 */
+  currentTrackCover?: string | null
 }
 
 /** 平台认证状态（前端展示用，不含 cookie 明文） */

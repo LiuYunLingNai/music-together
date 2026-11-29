@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { OdometerNumber } from '@/components/ui/odometer-number'
 import { AudioFFTVisualizer } from './AudioFFTVisualizer'
 import { BouncingSlider } from './BouncingSlider'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -12,9 +13,73 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import type { CSSProperties } from 'react'
 import type { PlayMode, VoteAction } from '@music-together/shared'
 import { EVENTS, TIMING, effectivePlayMode } from '@music-together/shared'
-import { ArrowRightToLine, ListMusic, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { ArrowRightToLine, ListMusic, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { memo, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+
+// Pause bars <-> Play triangle (split into two halves for smooth vertex morphing)
+const PAUSE_LEFT = [6, 5, 10, 5, 10, 19, 6, 19] as const
+const PAUSE_RIGHT = [14, 5, 18, 5, 18, 19, 14, 19] as const
+const PLAY_LEFT = [7.5, 4.5, 13.5, 8.25, 13.5, 15.75, 7.5, 19.5] as const
+const PLAY_RIGHT = [13.5, 8.25, 19.5, 12, 19.5, 12, 13.5, 15.75] as const
+
+function lerpQuadPath(a: readonly number[], b: readonly number[], t: number): string {
+  const p = a.map((v, i) => v + (b[i]! - v) * t)
+  return `M${p[0]!.toFixed(2)} ${p[1]!.toFixed(2)} L${p[2]!.toFixed(2)} ${p[3]!.toFixed(2)} L${p[4]!.toFixed(2)} ${p[5]!.toFixed(2)} L${p[6]!.toFixed(2)} ${p[7]!.toFixed(2)} Z`
+}
+
+const PlayPauseMorphIcon = memo(function PlayPauseMorphIcon({
+  isPlaying,
+  reducedMotion,
+}: {
+  isPlaying: boolean
+  reducedMotion: boolean
+}) {
+  const leftRef = useRef<SVGPathElement | null>(null)
+  const rightRef = useRef<SVGPathElement | null>(null)
+  const progressRef = useRef(isPlaying ? 0 : 1)
+
+  useEffect(() => {
+    const target = isPlaying ? 0 : 1
+    const left = leftRef.current
+    const right = rightRef.current
+    if (!left || !right) return
+
+    if (reducedMotion || typeof requestAnimationFrame !== 'function') {
+      progressRef.current = target
+      left.setAttribute('d', lerpQuadPath(PAUSE_LEFT, PLAY_LEFT, target))
+      right.setAttribute('d', lerpQuadPath(PAUSE_RIGHT, PLAY_RIGHT, target))
+      return
+    }
+
+    const startVal = progressRef.current
+    if (Math.abs(target - startVal) < 0.001) return
+    const startTime = performance.now()
+    const duration = 240
+    let raf = 0
+
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - startTime) / duration)
+      const eased = 1 - Math.pow(1 - p, 3)
+      const value = startVal + (target - startVal) * eased
+      progressRef.current = value
+      left.setAttribute('d', lerpQuadPath(PAUSE_LEFT, PLAY_LEFT, value))
+      right.setAttribute('d', lerpQuadPath(PAUSE_RIGHT, PLAY_RIGHT, value))
+      if (p < 1) raf = requestAnimationFrame(tick)
+    }
+
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [isPlaying, reducedMotion])
+
+  const initialT = isPlaying ? 0 : 1
+  return (
+    <svg className="size-7" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path ref={leftRef} d={lerpQuadPath(PAUSE_LEFT, PLAY_LEFT, initialT)} />
+      <path ref={rightRef} d={lerpQuadPath(PAUSE_RIGHT, PLAY_RIGHT, initialT)} />
+    </svg>
+  )
+})
 
 /** Design-time width (px) at which the controls are laid out — CSS zoom scales from this baseline */
 const DESIGN_WIDTH = 300
@@ -119,9 +184,12 @@ export const PlayerControls = memo(function PlayerControls({
   onStartVote,
 }: PlayerControlsProps) {
   const { socket } = useSocketContext()
+  const prefersReducedMotion = Boolean(useReducedMotion())
   const isPlaying = usePlayerStore((s) => s.isPlaying)
+  const duration = usePlayerStore((s) => s.duration)
   const controlsFft = useSettingsStore((s) => s.classicControlsFft)
   const currentTrack = usePlayerStore((s) => s.currentTrack)
+  const isBuffering = Boolean(currentTrack && isPlaying && (!Number.isFinite(duration) || duration <= 0))
   const queueLength = useRoomStore((s) => s.room?.queue?.length ?? 0)
   const queueMode = useRoomStore((s) => s.room?.queueMode ?? 'keep')
   // What actually plays: a consumed queue does not honour a stored looping mode.
@@ -272,16 +340,14 @@ export const PlayerControls = memo(function PlayerControls({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-14 w-14 rounded-full bg-primary/20 text-primary hover:bg-primary/30 hover:text-primary"
+                      data-buffering={isBuffering ? 'true' : undefined}
+                      className="mt-play-btn relative h-14 w-14 rounded-full bg-primary/20 text-primary hover:bg-primary/30 hover:text-primary"
                       disabled={disabled || playCooldown}
                       onClick={handlePlayPause}
                       aria-label={isPlaying ? '暂停' : '播放'}
                     >
-                      {isPlaying ? (
-                        <Pause className="size-7" fill="currentColor" />
-                      ) : (
-                        <Play className="ml-0.5 size-7" fill="currentColor" />
-                      )}
+                      <span aria-hidden="true" className="mt-play-ring" />
+                      <PlayPauseMorphIcon isPlaying={isPlaying} reducedMotion={prefersReducedMotion} />
                     </Button>
                   </motion.div>
                 </TooltipTrigger>
@@ -315,6 +381,7 @@ export const PlayerControls = memo(function PlayerControls({
                     <Button
                       variant="ghost"
                       size="icon"
+                      data-queue-target="true"
                       className="relative h-9 w-9 text-primary/75 hover:bg-primary/10 hover:text-primary"
                       onClick={onOpenQueue}
                       aria-label="播放列表"
@@ -322,7 +389,7 @@ export const PlayerControls = memo(function PlayerControls({
                       <ListMusic className="size-5" />
                       {queueLength > 0 && (
                         <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-white/90 px-1 text-[10px] font-semibold leading-none text-black">
-                          {queueLength > 99 ? '99+' : queueLength}
+                          <OdometerNumber value={queueLength} max={99} reducedMotion={prefersReducedMotion} />
                         </span>
                       )}
                     </Button>

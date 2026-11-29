@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { EVENTS } from '@music-together/shared'
 import type { PlayMode, VoteAction, VoteState } from '@music-together/shared'
 import { useSocketContext } from '@/providers/socket-context'
 import { useSocketEvent } from './useSocketEvent'
 import { toast } from 'sonner'
+
+export type VoteOutcome = 'approved' | 'rejected' | null
 
 const ACTION_LABELS: Record<VoteAction, string> = {
   pause: '暂停',
@@ -40,36 +42,71 @@ export function getVoteActionLabel(action: VoteAction, payload?: Record<string, 
 export function useVote() {
   const { socket } = useSocketContext()
   const [activeVote, setActiveVote] = useState<VoteState | null>(null)
+  const [voteOutcome, setVoteOutcome] = useState<VoteOutcome>(null)
+  const outcomeTimerRef = useRef<number | null>(null)
+
+  const clearOutcomeTimer = useCallback(() => {
+    if (outcomeTimerRef.current !== null) {
+      window.clearTimeout(outcomeTimerRef.current)
+      outcomeTimerRef.current = null
+    }
+  }, [])
 
   useSocketEvent(
     EVENTS.VOTE_STARTED,
-    useCallback((vote: VoteState) => {
-      setActiveVote(vote)
-    }, []),
+    useCallback(
+      (vote: VoteState) => {
+        clearOutcomeTimer()
+        setVoteOutcome(null)
+        setActiveVote(vote)
+      },
+      [clearOutcomeTimer],
+    ),
   )
 
   useSocketEvent(
     EVENTS.VOTE_RESULT,
-    useCallback((data: { passed: boolean; action: VoteAction; reason?: string }) => {
-      setActiveVote(null)
-      const label = ACTION_LABELS[data.action]
-      if (data.passed) {
-        toast.success(`投票通过：${label}`)
-      } else {
-        const reasonText = data.reason === 'host_veto' ? '（房主否决）' : data.reason === 'timeout' ? '（超时）' : ''
-        toast.error(`投票未通过：${label}${reasonText}`)
-      }
-    }, []),
+    useCallback(
+      (data: { passed: boolean; action: VoteAction; reason?: string }) => {
+        clearOutcomeTimer()
+        setVoteOutcome(data.passed ? 'approved' : 'rejected')
+        const reduced =
+          typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        if (reduced) {
+          setActiveVote(null)
+          setVoteOutcome(null)
+        } else {
+          outcomeTimerRef.current = window.setTimeout(() => {
+            outcomeTimerRef.current = null
+            setActiveVote(null)
+            setVoteOutcome(null)
+          }, 420)
+        }
+        const label = ACTION_LABELS[data.action]
+        if (data.passed) {
+          toast.success(`投票通过：${label}`)
+        } else {
+          const reasonText = data.reason === 'host_veto' ? '（房主否决）' : data.reason === 'timeout' ? '（超时）' : ''
+          toast.error(`投票未通过：${label}${reasonText}`)
+        }
+      },
+      [clearOutcomeTimer],
+    ),
   )
 
-  // Clear active vote on disconnect
+  // Clear active vote and timers on disconnect / unmount
   useEffect(() => {
-    const onDisconnect = () => setActiveVote(null)
+    const onDisconnect = () => {
+      clearOutcomeTimer()
+      setActiveVote(null)
+      setVoteOutcome(null)
+    }
     socket.on('disconnect', onDisconnect)
     return () => {
+      clearOutcomeTimer()
       socket.off('disconnect', onDisconnect)
     }
-  }, [socket])
+  }, [socket, clearOutcomeTimer])
 
   const startVote = useCallback(
     (action: VoteAction, payload?: Record<string, unknown>) => {
@@ -86,5 +123,5 @@ export function useVote() {
     [socket],
   )
 
-  return { activeVote, startVote, castVote }
+  return { activeVote, voteOutcome, startVote, castVote }
 }

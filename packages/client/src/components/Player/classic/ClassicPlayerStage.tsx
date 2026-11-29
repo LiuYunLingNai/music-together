@@ -5,14 +5,16 @@ import { useDynamicCover } from '@/hooks/useDynamicCover'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { usePortraitCoverFrame } from '@/hooks/usePortraitCoverFrame'
 import { useSongHandoff } from '@/hooks/useSongHandoff'
+import { getAudioTapRevision, getLowFreqAnalyser } from '@/lib/audioTap'
 import { getProxiedCoverUrl } from '@/lib/cover'
 import { COARSE_POINTER_QUERY } from '@/lib/pointer'
 import { cn } from '@/lib/utils'
 import { usePlayerStore } from '@/stores/playerStore'
 import { useSettingsStore } from '@/stores/settingsStore'
+import type { VoteOutcome } from '@/hooks/useVote'
 
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { AmllBackgroundRender } from './AmllBackgroundRender'
 import { VoteBanner } from '../../Vote/VoteBanner'
 import { SONG_INFO_TRANSITION } from '../constants'
@@ -68,6 +70,7 @@ interface ClassicPlayerStageProps {
   onOpenSettings?: () => void
   chatUnreadCount: number
   activeVote: VoteState | null
+  voteOutcome?: VoteOutcome
   onCastVote: (approve: boolean) => void
   onStartVote: (action: VoteAction, payload?: Record<string, unknown>) => void
 }
@@ -90,9 +93,14 @@ export function ClassicPlayerStage({
   onOpenSettings,
   chatUnreadCount,
   activeVote,
+  voteOutcome = null,
   onCastVote,
   onStartVote,
 }: ClassicPlayerStageProps) {
+  const prefersReducedMotion = Boolean(useReducedMotion())
+  const stageRootRef = useRef<HTMLDivElement>(null)
+  const coverTiltRafRef = useRef<number | null>(null)
+  const coverTiltPointerRef = useRef({ x: 0, y: 0 })
   const currentTrack = usePlayerStore((s) => s.currentTrack)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const bgFps = useSettingsStore((s) => s.bgFps)
@@ -167,6 +175,113 @@ export function ClassicPlayerStage({
   const desktopCoverRef = useRef<HTMLDivElement>(null)
   const desktopLyricRef = useRef<HTMLDivElement>(null)
   const [coverCenterRatio, setCoverCenterRatio] = useState<number | null>(null)
+
+  // #5 Beat-reactive rim light & desktop cover backlight (zero React re-render rAF loop)
+  useEffect(() => {
+    const root = stageRootRef.current
+    const stageHost = root?.closest<HTMLElement>('.mt-player-stage') ?? null
+    const setEnergy = (value: number) => {
+      const formatted = value.toFixed(3)
+      root?.style.setProperty('--mt-beat-energy', formatted)
+      stageHost?.style.setProperty('--mt-beat-energy', formatted)
+    }
+
+    if (isPortrait || coarsePointer || prefersReducedMotion || !isPlaying || !documentVisible) {
+      setEnergy(0)
+      return
+    }
+
+    let raf = 0
+    let smoothed = 0
+    let baseline = 0
+    let revision = getAudioTapRevision()
+    let freqData: Float32Array<ArrayBuffer> | null = null
+
+    const step = () => {
+      raf = requestAnimationFrame(step)
+      const currentRev = getAudioTapRevision()
+      if (currentRev !== revision) {
+        revision = currentRev
+        smoothed = 0
+        baseline = 0
+      }
+
+      const analyser = getLowFreqAnalyser()
+      let impulse = 0
+      if (analyser) {
+        if (!freqData || freqData.length !== analyser.frequencyBinCount) {
+          freqData = new Float32Array(analyser.frequencyBinCount)
+        }
+        analyser.getFloatFrequencyData(freqData)
+        const binHz = analyser.context.sampleRate / analyser.fftSize
+        const from = Math.min(freqData.length - 1, Math.max(0, Math.floor(60 / binHz)))
+        const to = Math.min(freqData.length - 1, from + 3)
+        let sum = 0
+        let count = 0
+        for (let i = from; i <= to; i++) {
+          const db = freqData[i]
+          if (Number.isFinite(db)) {
+            sum += Math.max(0, Math.min(1, (db + 65) / 55))
+            count += 1
+          }
+        }
+        const level = count > 0 ? sum / count : 0
+        baseline += (level - baseline) * 0.06
+        impulse = Math.max(0, Math.min(1, (level - baseline) * 3.4 + level * 0.25))
+      }
+
+      smoothed += (impulse - smoothed) * (impulse > smoothed ? 0.38 : 0.14)
+      setEnergy(smoothed)
+    }
+
+    raf = requestAnimationFrame(step)
+    return () => {
+      cancelAnimationFrame(raf)
+      setEnergy(0)
+    }
+  }, [isPortrait, coarsePointer, prefersReducedMotion, isPlaying, documentVisible])
+
+  // #1 Desktop cover 3D parallax tilt & specular glare (zero React re-render rAF)
+  const handleDesktopCoverMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType !== 'mouse' || prefersReducedMotion || coarsePointer) return
+      coverTiltPointerRef.current = { x: event.clientX, y: event.clientY }
+      if (coverTiltRafRef.current !== null) return
+      coverTiltRafRef.current = requestAnimationFrame(() => {
+        coverTiltRafRef.current = null
+        const el = desktopCoverRef.current
+        if (!el) return
+        const rect = el.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) return
+        const nx = (coverTiltPointerRef.current.x - rect.left) / rect.width - 0.5
+        const ny = (coverTiltPointerRef.current.y - rect.top) / rect.height - 0.5
+        el.dataset.tilting = 'true'
+        el.style.setProperty('--mt-cover-rx', `${(-ny * 10).toFixed(2)}deg`)
+        el.style.setProperty('--mt-cover-ry', `${(nx * 11).toFixed(2)}deg`)
+        el.style.setProperty('--mt-cover-gx', `${((nx + 0.5) * 100).toFixed(1)}%`)
+        el.style.setProperty('--mt-cover-gy', `${((ny + 0.5) * 100).toFixed(1)}%`)
+      })
+    },
+    [prefersReducedMotion, coarsePointer],
+  )
+
+  const handleDesktopCoverLeave = useCallback(() => {
+    if (coverTiltRafRef.current !== null) {
+      cancelAnimationFrame(coverTiltRafRef.current)
+      coverTiltRafRef.current = null
+    }
+    const el = desktopCoverRef.current
+    if (!el) return
+    el.dataset.tilting = 'false'
+    el.style.setProperty('--mt-cover-rx', '0deg')
+    el.style.setProperty('--mt-cover-ry', '0deg')
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (coverTiltRafRef.current !== null) cancelAnimationFrame(coverTiltRafRef.current)
+    }
+  }, [])
   // 上游横向布局：歌词锚点取封面中心在歌词区内的相对高度；竖屏则贴顶（歌曲信息下方）。
   useLayoutEffect(() => {
     const cover = desktopCoverRef.current
@@ -226,7 +341,10 @@ export function ClassicPlayerStage({
   } as const
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden">
+    <div ref={stageRootRef} className="relative flex h-full flex-col overflow-hidden">
+      {/* #5 Beat-reactive top rim light (desktop playing only) */}
+      <div aria-hidden="true" className="mt-stage-rim" />
+
       {/* AMLL 动态背景：渲染器与低频鼓点均对齐上游 amll-player */}
       {backgroundAlbum && (
         <div className="pointer-events-none absolute inset-0 z-0">
@@ -273,7 +391,10 @@ export function ClassicPlayerStage({
       >
         <div
           ref={playerRef}
-          className={cn('flex h-full', isPortrait ? 'flex-col' : 'flex-row gap-[clamp(24px,3vw,48px)]')}
+          className={cn(
+            'mx-auto flex h-full w-full',
+            isPortrait ? 'flex-col' : 'max-w-[1220px] flex-row gap-[clamp(24px,3.5vw,56px)]',
+          )}
         >
           {/* ----------------------------------------------------------------- */}
           {/* Mobile layout: dual-mode (cover view / lyric view)                */}
@@ -366,11 +487,15 @@ export function ClassicPlayerStage({
                 </div>
 
                 {/* Vote banner: absolute overlay at the bottom */}
-                {activeVote && (
-                  <div className="absolute bottom-0 left-1/2 z-20 w-full -translate-x-1/2 px-2 pb-2">
-                    <VoteBanner vote={activeVote} onCastVote={onCastVote} />
-                  </div>
-                )}
+                <div className="pointer-events-none absolute bottom-0 left-1/2 z-20 w-full -translate-x-1/2 px-2 pb-2">
+                  <AnimatePresence>
+                    {activeVote && (
+                      <div className="pointer-events-auto">
+                        <VoteBanner vote={activeVote} outcome={voteOutcome} onCastVote={onCastVote} />
+                      </div>
+                    )}
+                  </AnimatePresence>
+                </div>
               </div>
             </LayoutGroup>
           ) : (
@@ -379,20 +504,29 @@ export function ClassicPlayerStage({
             // ---------------------------------------------------------------
             <>
               <div className="relative flex w-[40%] flex-col items-center gap-[clamp(12px,3vh,32px)] transition-all duration-300">
-                {/* 1. Cover — flex-1 fills remaining space, centered */}
+                {/* 1. Cover — flex-1 fills remaining space, centered, with physics & 3D tilt */}
                 <div
                   ref={coverAreaRef}
                   className="min-h-0 w-full flex-1 flex items-center justify-center"
                   style={{ containerType: 'size' }}
                 >
                   <div
-                    ref={desktopCoverRef}
-                    className="relative aspect-square overflow-hidden rounded-3xl shadow-lg shadow-black/15"
+                    className="mt-desktop-cover-wrap relative aspect-square"
+                    data-playing={isPlaying ? 'true' : 'false'}
                     style={{
                       width: coverWidth ? `min(${coverWidth}px, 100cqw, 100cqh)` : 'min(100cqw, 100cqh)',
                     }}
                   >
-                    <CoverArt track={currentTrack} videoUrl={videoCoverUrl} />
+                    <div aria-hidden="true" className="mt-desktop-cover-shadow" />
+                    <div
+                      ref={desktopCoverRef}
+                      onPointerMove={handleDesktopCoverMove}
+                      onPointerLeave={handleDesktopCoverLeave}
+                      className="mt-desktop-cover relative h-full w-full overflow-hidden rounded-3xl shadow-lg shadow-black/20"
+                    >
+                      <CoverArt track={currentTrack} videoUrl={videoCoverUrl} />
+                      <div aria-hidden="true" className="mt-desktop-cover-glare" />
+                    </div>
                   </div>
                 </div>
                 {/* 2. Song info + action buttons */}
@@ -403,13 +537,17 @@ export function ClassicPlayerStage({
                 <div className="w-full shrink-0 mx-auto" style={desktopCoverMaxStyle}>
                   <PlayerControls {...playerControlsProps} />
                 </div>
-                {activeVote && (
-                  <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center px-2 pb-2">
-                    <div className="w-full">
-                      <VoteBanner vote={activeVote} onCastVote={onCastVote} />
-                    </div>
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-2 pb-2">
+                  <div className="w-full">
+                    <AnimatePresence>
+                      {activeVote && (
+                        <div className="pointer-events-auto">
+                          <VoteBanner vote={activeVote} outcome={voteOutcome} onCastVote={onCastVote} />
+                        </div>
+                      )}
+                    </AnimatePresence>
                   </div>
-                )}
+                </div>
               </div>
               <div ref={desktopLyricRef} className="min-h-0 w-[60%] overflow-hidden" style={LYRIC_MASK_STYLE}>
                 <LyricDisplay onSeek={onLyricSeek} align={lyricAlign} />

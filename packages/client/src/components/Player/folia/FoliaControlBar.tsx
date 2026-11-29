@@ -5,6 +5,8 @@ import { usePlayerStore } from '@/stores/playerStore'
 import { useRoomStore } from '@/stores/roomStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useHasHover } from '@/hooks/useHasHover'
+import { AnimatePresence } from 'motion/react'
+import type { VoteOutcome } from '@/hooks/useVote'
 import { VoteBanner } from '../../Vote/VoteBanner'
 import { QualityBadge } from '../QualityBadge'
 import {
@@ -25,6 +27,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 type FoliaControlBarProps = StageTransportProps & {
   onOpenQueue: () => void
   activeVote: VoteState | null
+  voteOutcome?: VoteOutcome
   onCastVote: (approve: boolean) => void
 }
 
@@ -82,7 +85,13 @@ const CONTROL_LAYOUT_SPRING = { type: 'spring' as const, stiffness: 280, damping
  *
  * 行为层仍全部来自 `Transport`，房间服务端权威 seek 不受影响。
  */
-export function FoliaControlBar({ activeVote, onCastVote, onOpenQueue, ...transport }: FoliaControlBarProps) {
+export function FoliaControlBar({
+  activeVote,
+  voteOutcome = null,
+  onCastVote,
+  onOpenQueue,
+  ...transport
+}: FoliaControlBarProps) {
   const actions = useTransportActions(transport)
   const settings = useSettingsStore((s) => s.foliaSettings)
   const roomQuality = useRoomStore((s) => s.room?.audioQuality)
@@ -175,7 +184,7 @@ export function FoliaControlBar({ activeVote, onCastVote, onOpenQueue, ...transp
 
   return (
     <>
-      <div className="folia-visibility-toggle absolute top-4 z-30">
+      <div className="folia-visibility-toggle absolute top-[4.5rem] z-30">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -200,11 +209,13 @@ export function FoliaControlBar({ activeVote, onCastVote, onOpenQueue, ...transp
         data-hidden={hidden || undefined}
         style={{ '--folia-bar-offset': `${settings.barOffset}px` } as CSSProperties}
       >
-        {activeVote && (
-          <div className="folia-vote">
-            <VoteBanner vote={activeVote} onCastVote={onCastVote} />
-          </div>
-        )}
+        <AnimatePresence>
+          {activeVote && (
+            <div className="folia-vote">
+              <VoteBanner vote={activeVote} outcome={voteOutcome} onCastVote={onCastVote} />
+            </div>
+          )}
+        </AnimatePresence>
         {!settings.manualHide && (
           <div className="folia-console__frame">
             <motion.div

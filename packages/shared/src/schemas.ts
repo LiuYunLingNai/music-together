@@ -1,7 +1,7 @@
 import * as z from 'zod/v4'
 import { CROSSFADE_MAX_SEC, CROSSFADE_MIN_SEC } from './automix/crossfadePlanner.js'
 import { LIMITS } from './constants.js'
-import { NETEASE_ROAMING_MODES } from './types.js'
+import { NETEASE_ROAMING_MODES, ROOM_REACTION_TYPES } from './types.js'
 
 // ---------------------------------------------------------------------------
 // Room
@@ -348,6 +348,10 @@ export const queueUpdateMetadataSchema = z.object({
 
 export const chatMessageSchema = z.object({
   content: z.string().min(1).max(LIMITS.CHAT_CONTENT_MAX_LENGTH),
+})
+
+export const roomReactionSchema = z.object({
+  reaction: z.enum(ROOM_REACTION_TYPES),
 })
 
 // ---------------------------------------------------------------------------

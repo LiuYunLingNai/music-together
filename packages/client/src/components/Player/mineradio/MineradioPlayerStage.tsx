@@ -7,6 +7,7 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { cn } from '@/lib/utils'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { VoteAction, VoteState } from '@music-together/shared'
+import type { VoteOutcome } from '@/hooks/useVote'
 import { MineradioControlBar } from './MineradioControlBar'
 import { MineradioLyricStage } from './MineradioLyricStage'
 import { AmbientBackdrop } from './AmbientBackdrop'
@@ -40,6 +41,7 @@ interface MineradioPlayerStageProps {
   onOpenSettings?: () => void
   chatUnreadCount: number
   activeVote: VoteState | null
+  voteOutcome?: VoteOutcome
   onCastVote: (approve: boolean) => void
   onStartVote: (action: VoteAction, payload?: Record<string, unknown>) => void
   quality: VisualQuality
@@ -71,6 +73,7 @@ export function MineradioPlayerStage({
   onOpenQueue,
   onOpenSettings,
   activeVote,
+  voteOutcome,
   onCastVote,
   onStartVote,
   quality,
@@ -320,6 +323,7 @@ export function MineradioPlayerStage({
         onPrev={onPrev}
         onOpenQueue={onOpenQueue}
         activeVote={activeVote}
+        voteOutcome={voteOutcome}
         onCastVote={onCastVote}
         onStartVote={onStartVote}
       />

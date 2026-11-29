@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import { AudioLines, Boxes, Leaf } from 'lucide-react'
+import { motion, useReducedMotion } from 'motion/react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useSettingsStore } from '@/stores/settingsStore'
@@ -33,7 +34,7 @@ let lastMineradioMode: StageMode = 'emily'
 
 interface StageSwitcherProps {
   mode: StageMode
-  onSelect: (mode: StageMode) => void
+  onSelect: (mode: StageMode, origin?: { x: number; y: number }) => void
 }
 
 const SEGMENTS: ReadonlyArray<{ family: StageFamily | 'classic'; label: string; icon: typeof Leaf }> = [
@@ -43,6 +44,7 @@ const SEGMENTS: ReadonlyArray<{ family: StageFamily | 'classic'; label: string; 
 ]
 
 export function StageSwitcher({ mode, onSelect }: StageSwitcherProps) {
+  const prefersReducedMotion = Boolean(useReducedMotion())
   const savedFoliaMode = useSettingsStore((s) => s.foliaSettings.lyricMode)
   const [flyoutOpen, setFlyoutOpen] = useState<StageFamily | null>(null)
   const activeFamily = resolveStageFamily(mode) ?? 'classic'
@@ -60,14 +62,16 @@ export function StageSwitcher({ mode, onSelect }: StageSwitcherProps) {
     if (activeFamily === 'mineradio') lastMineradioMode = mode
   }, [activeFamily, mode])
 
-  const handleSegmentClick = (family: StageFamily | 'classic') => {
+  const handleSegmentClick = (family: StageFamily | 'classic', event: MouseEvent<HTMLButtonElement>) => {
     if (family === activeFamily) {
       // 已激活：classic 无模式列表；两族展开各自的选择浮层。
       if (family !== 'classic') setFlyoutOpen((open) => (open === family ? null : family))
       return
     }
     setFlyoutOpen(null)
-    onSelect(family === 'classic' ? 'classic' : family === 'mineradio' ? lastMineradioMode : savedFoliaMode)
+    const rect = event.currentTarget.getBoundingClientRect()
+    const origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    onSelect(family === 'classic' ? 'classic' : family === 'mineradio' ? lastMineradioMode : savedFoliaMode, origin)
   }
 
   return (
@@ -83,13 +87,25 @@ export function StageSwitcher({ mode, onSelect }: StageSwitcherProps) {
               aria-pressed={active}
               aria-label={`切换到${family === 'classic' ? '经典播放器' : family === 'mineradio' ? '3D 视觉' : 'Folia 歌词'}${active ? '（当前）' : ''}`}
               className={cn(
-                'h-8 gap-1.5 rounded-full px-3 text-xs text-primary/75 hover:text-primary portrait:gap-0 portrait:px-2.5',
-                active && 'bg-primary/15 text-primary',
+                'relative h-8 gap-1.5 rounded-full px-3 text-xs text-primary/75 hover:bg-transparent hover:text-primary portrait:gap-0 portrait:px-2.5',
+                active && 'text-primary',
               )}
-              onClick={() => handleSegmentClick(family)}
+              onClick={(event) => handleSegmentClick(family, event)}
             >
-              <Icon className="size-3.5" />
-              <span className="portrait:hidden">{label}</span>
+              {active && (
+                <motion.span
+                  layoutId="stage-switcher-pill"
+                  aria-hidden="true"
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { type: 'spring', stiffness: 420, damping: 32, mass: 0.7 }
+                  }
+                  className="pointer-events-none absolute inset-0 rounded-full border border-primary/25 bg-primary/18 shadow-sm"
+                />
+              )}
+              <Icon className="relative z-10 size-3.5" />
+              <span className="relative z-10 portrait:hidden">{label}</span>
             </Button>
           )
           return family === 'folia' ? (

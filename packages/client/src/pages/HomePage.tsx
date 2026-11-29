@@ -9,6 +9,7 @@ import { passwordErrorText } from '@/lib/passwordErrorText'
 import { unlockAudio } from '@/lib/audioUnlock'
 import { ACTION_LOADING_TIMEOUT_MS } from '@/lib/constants'
 import { storage } from '@/lib/storage'
+import { runViewTransition } from '@/lib/viewTransition'
 import { useSocketContext } from '@/providers/socket-context'
 import { useRoomStore } from '@/stores/roomStore'
 import { useChatStore } from '@/stores/chatStore'
@@ -103,6 +104,11 @@ export default function HomePage() {
     (event: ReactPointerEvent<HTMLElement>) => {
       if (event.pointerType !== 'mouse') return
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.mt-card') : null
+      // Room cards run their own neighbor-linked spotlight and 3D tilt loop inside RoomListSection.
+      if (target?.classList.contains('mt-room-card')) {
+        glowTargetRef.current = null
+        return
+      }
       glowTargetRef.current = target
       glowPointerRef.current = { x: event.clientX, y: event.clientY }
       if (target && glowFrameRef.current === null) glowFrameRef.current = requestAnimationFrame(flushCardGlow)
@@ -207,7 +213,7 @@ export default function HomePage() {
       setPasswordDialog({ open: false, room: null })
       setPasswordError(null)
       void fetchCurrentProfile().catch(() => null)
-      navigate(`/room/${roomState.id}`)
+      runViewTransition(() => navigate(`/room/${roomState.id}`), { kind: 'route' })
     }
 
     const onRejoinToken = (data: { roomId: string; token: string; expiresAt: number; ttlMs?: number }) => {

@@ -266,6 +266,7 @@ export function QueueButton({ actions, onOpenQueue }: { actions: TransportAction
         <Button
           variant="ghost"
           size="icon"
+          data-queue-target="true"
           className="relative mt-console-btn"
           onClick={onOpenQueue}
           aria-label="播放列表"

@@ -12,6 +12,7 @@ import { motion } from 'motion/react'
 import { memo, useCallback, useRef, useState } from 'react'
 import { SONG_INFO_TRANSITION } from './constants'
 import { QualityBadge } from './QualityBadge'
+import { RoomReactionButton } from './RoomReactionsOverlay'
 import { SongTextCrossfade } from './SongTextCrossfade'
 
 /**
@@ -146,6 +147,7 @@ export const SongInfoBar = memo(function SongInfoBar({
               <TooltipContent>{like.liked ? '取消喜欢' : '喜欢到网易云'}</TooltipContent>
             </Tooltip>
           )}
+          <RoomReactionButton className="h-[2.25em] w-[2.25em] text-[1em] text-primary/75 hover:bg-primary/10 hover:text-primary active:scale-90 transition-transform" />
           <VolumeControl volume={volume} setVolume={setVolume} toggleMute={toggleMute} />
           {showChat && (
             <Tooltip delayDuration={300}>

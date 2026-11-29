@@ -16,6 +16,8 @@ import type {
   PlatformAuthStatus,
   PlaybackFailureEvent,
   RoomListItem,
+  RoomReactionEvent,
+  RoomReactionType,
   RoomState,
   ScheduledPlayState,
   Track,
@@ -182,6 +184,7 @@ export interface ServerToClientEvents {
 
   [EVENTS.CHAT_MESSAGE]: (message: ChatMessage) => void
   [EVENTS.CHAT_HISTORY]: (messages: ChatMessage[]) => void
+  [EVENTS.ROOM_REACTION]: (event: RoomReactionEvent) => void
 
   [EVENTS.VOTE_STARTED]: (vote: VoteState) => void
   [EVENTS.VOTE_RESULT]: (data: { passed: boolean; action: VoteAction; reason?: string }) => void
@@ -301,6 +304,7 @@ export interface ClientToServerEvents {
   [EVENTS.QUEUE_ADD_BATCH]: (data: { tracks: Track[]; playlistName?: string }) => void
 
   [EVENTS.CHAT_MESSAGE]: (data: { content: string }) => void
+  [EVENTS.ROOM_REACTION]: (data: { reaction: RoomReactionType }) => void
 
   [EVENTS.VOTE_START]: (data: { action: VoteAction; payload?: Record<string, unknown> }) => void
   [EVENTS.VOTE_CAST]: (data: { approve: boolean }) => void

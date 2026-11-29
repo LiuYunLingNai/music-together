@@ -52,6 +52,7 @@ interface QueueRowProps {
   index: number
   queueLength: number
   isCurrent: boolean
+  isFresh?: boolean
   isTouch: boolean
   active: boolean
   dismissed: boolean
@@ -87,6 +88,7 @@ const QueueRow = memo(function QueueRow({
   index,
   queueLength,
   isCurrent,
+  isFresh = false,
   isTouch,
   active,
   dismissed,
@@ -122,6 +124,7 @@ const QueueRow = memo(function QueueRow({
       className={cn(
         'group relative flex h-full items-center gap-2 rounded-lg px-2 transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-primary/40 focus-visible:outline-none',
         isCurrent && 'bg-primary/10',
+        isFresh && 'mt-queue-row--fresh',
       )}
       onClick={() => {
         if (isTouch) onActivate(track.id)
@@ -357,6 +360,42 @@ const QueueList = memo(function QueueList({
   onRemove,
 }: QueueListProps) {
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
+  const [freshTrackIds, setFreshTrackIds] = useState<ReadonlySet<string>>(() => new Set())
+  const knownTrackIdsRef = useRef<Set<string> | null>(null)
+
+  // Highlight newly added tracks with a subtle sweep when items arrive after initial mount.
+  useEffect(() => {
+    const currentIds = new Set(queue.map((item) => item.id))
+    const prev = knownTrackIdsRef.current
+    knownTrackIdsRef.current = currentIds
+    if (!prev) return
+
+    const added: string[] = []
+    for (const id of currentIds) {
+      if (!prev.has(id)) added.push(id)
+    }
+    if (added.length === 0) return
+
+    const frame = requestAnimationFrame(() => {
+      setFreshTrackIds((existing) => {
+        const next = new Set(existing)
+        for (const id of added) next.add(id)
+        return next
+      })
+    })
+    const timer = window.setTimeout(() => {
+      setFreshTrackIds((existing) => {
+        const next = new Set(existing)
+        for (const id of added) next.delete(id)
+        return next
+      })
+    }, 1250)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [queue])
+
   const getItemKey = useCallback((index: number) => queue[index]?.id ?? index, [queue])
   // TanStack Virtual manages mutable measurements internally and cannot be compiler-memoized.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -452,6 +491,7 @@ const QueueList = memo(function QueueList({
                   index={i}
                   queueLength={queue.length}
                   isCurrent={currentTrack?.id === track.id}
+                  isFresh={freshTrackIds.has(track.id)}
                   isTouch={isTouch}
                   active={activeTrackId === track.id}
                   dismissed={dismissedHoverTrackId === track.id}

@@ -6,6 +6,7 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { getProxiedCoverUrl } from '@/lib/cover'
 import { getLyricOffsetKey } from '@/lib/lyricOffset'
 import type { VoteAction, VoteState } from '@music-together/shared'
+import type { VoteOutcome } from '@/hooks/useVote'
 import type { FoliaSharedProps } from './definition'
 import type { FoliaModeId } from './registry'
 import { FOLIA_MODE_RENDERERS } from './renderers'
@@ -49,6 +50,7 @@ interface FoliaPlayerStageProps {
   onOpenQueue: () => void
   chatUnreadCount: number
   activeVote: VoteState | null
+  voteOutcome?: VoteOutcome
   onCastVote: (approve: boolean) => void
   onStartVote: (action: VoteAction, payload?: Record<string, unknown>) => void
   /** 播放列表浮层开关（folia 舞台用浮岛形态渲染，外壳在 folia-root 内）。 */
@@ -83,6 +85,7 @@ export function FoliaPlayerStage({
   onPrev,
   onOpenQueue,
   activeVote,
+  voteOutcome,
   onCastVote,
   onStartVote,
   queueOpen,
@@ -348,6 +351,7 @@ export function FoliaPlayerStage({
         onPrev={onPrev}
         onOpenQueue={onOpenQueue}
         activeVote={activeVote}
+        voteOutcome={voteOutcome}
         onCastVote={onCastVote}
         onStartVote={onStartVote}
       />
