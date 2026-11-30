@@ -1,142 +1,211 @@
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useMemo, useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { ArrowRight, Plus } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
+import type { RoomListItem } from '@music-together/shared'
+import { OdometerNumber } from '@/components/ui/odometer-number'
+import { triggerMicroSparks } from '@/lib/microSparks'
+import { LiveTurntableShowcase } from './LiveTurntableShowcase'
 
-const BAR_HEIGHTS = [
-  [0.35, 1, 0.45, 0.85, 0.35],
-  [0.85, 0.4, 1, 0.5, 0.85],
-  [0.5, 0.9, 0.35, 0.75, 0.5],
-] as const
+interface HeroSectionProps {
+  rooms: RoomListItem[]
+  isLoading: boolean
+  directRoomId: string
+  onDirectRoomIdChange: (value: string) => void
+  onCreateClick: () => void
+  onDirectJoin: () => void
+  onRoomClick: (room: RoomListItem) => void
+  actionLoading: boolean
+}
 
-const REVEAL_EASE = [0.22, 1, 0.36, 1] as const
+const SPRING_REVEAL = {
+  type: 'spring' as const,
+  stiffness: 320,
+  damping: 26,
+  mass: 0.85,
+}
 
-export function HeroSection() {
+export function HeroSection({
+  rooms,
+  isLoading,
+  directRoomId,
+  onDirectRoomIdChange,
+  onCreateClick,
+  onDirectJoin,
+  onRoomClick,
+  actionLoading,
+}: HeroSectionProps) {
   const prefersReducedMotion = Boolean(useReducedMotion())
-  const heroRef = useRef<HTMLDivElement | null>(null)
-  const rafRef = useRef<number | null>(null)
-  const pointerRef = useRef({ x: 0, y: 0, nx: 0, ny: 0 })
+  const createBtnRef = useRef<HTMLButtonElement | null>(null)
 
-  const flushHeroParallax = useCallback(() => {
-    rafRef.current = null
-    const el = heroRef.current
-    if (!el || prefersReducedMotion) return
-    const { x, y, nx, ny } = pointerRef.current
-    el.style.setProperty('--mt-hero-gx', `${x.toFixed(1)}px`)
-    el.style.setProperty('--mt-hero-gy', `${y.toFixed(1)}px`)
-    el.style.setProperty('--mt-hero-px', `${(-nx * 22).toFixed(1)}px`)
-    el.style.setProperty('--mt-hero-py', `${(-ny * 14).toFixed(1)}px`)
-  }, [prefersReducedMotion])
+  const stats = useMemo(() => {
+    const playingRooms = rooms.filter((r) => Boolean(r.currentTrackTitle)).length
+    const totalListeners = rooms.reduce((acc, r) => acc + r.userCount, 0)
+    return {
+      roomCount: rooms.length,
+      playingRooms,
+      totalListeners,
+    }
+  }, [rooms])
 
-  const handlePointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.pointerType !== 'mouse' || prefersReducedMotion) return
-      const el = heroRef.current
-      if (!el) return
-      const rect = el.getBoundingClientRect()
-      if (rect.width <= 0 || rect.height <= 0) return
-      const x = event.clientX - rect.left
-      const y = event.clientY - rect.top
-      el.dataset.pointer = 'true'
-      pointerRef.current = { x, y, nx: x / rect.width - 0.5, ny: y / rect.height - 0.5 }
-      if (rafRef.current === null) {
-        rafRef.current = requestAnimationFrame(flushHeroParallax)
-      }
+  const triggerJellyBoing = useCallback(
+    (el: HTMLElement | null) => {
+      if (!el || prefersReducedMotion) return
+      el.classList.remove('mt-jelly-boing')
+      void el.offsetWidth
+      el.classList.add('mt-jelly-boing')
     },
-    [flushHeroParallax, prefersReducedMotion],
+    [prefersReducedMotion],
   )
 
-  const handlePointerLeave = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = null
-    }
-    const el = heroRef.current
-    if (!el) return
-    delete el.dataset.pointer
-    el.style.setProperty('--mt-hero-px', '0px')
-    el.style.setProperty('--mt-hero-py', '0px')
-  }, [])
+  const handleCreate = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>) => {
+      triggerJellyBoing(createBtnRef.current)
+      triggerMicroSparks(event.clientX, event.clientY, event.currentTarget)
+      onCreateClick()
+    },
+    [onCreateClick, triggerJellyBoing],
+  )
 
-  useEffect(() => {
-    return () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = null
+  const handleJoinClick = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>) => {
+      triggerJellyBoing(event.currentTarget)
+      if (directRoomId.trim()) {
+        triggerMicroSparks(event.clientX, event.clientY, event.currentTarget)
       }
-    }
-  }, [])
+      onDirectJoin()
+    },
+    [directRoomId, onDirectJoin, triggerJellyBoing],
+  )
+
+  const joinReady = directRoomId.trim().length > 0
 
   return (
-    <motion.div
-      ref={heroRef}
-      initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45, ease: REVEAL_EASE }}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
-      className="mt-hero mb-8 px-6 text-center"
+    <section
+      aria-label="大厅操作与热门唱片"
+      className="relative mb-9 pt-2 sm:mb-11 sm:pt-4"
     >
-      <span aria-hidden="true" className="mt-hero__spotlight" />
+      <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
+        {/* Left: Clean human typography + Q-bouncy tactile actions */}
+        <div className="flex flex-col items-start lg:col-span-6">
+          <motion.h1
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={prefersReducedMotion ? { duration: 0.01 } : SPRING_REVEAL}
+            className="text-[30px] font-bold leading-[1.16] tracking-tight text-foreground sm:text-[38px]"
+          >
+            和朋友一起听歌
+          </motion.h1>
 
-      <div className="relative z-10">
-        <motion.div
-          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: prefersReducedMotion ? 0 : 0.04, ease: REVEAL_EASE }}
-          className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-medium text-primary"
-        >
-          <span className="flex h-3 items-end gap-0.5" aria-hidden="true">
-            {BAR_HEIGHTS.map((frames, index) => (
-              <motion.i
-                key={index}
-                className="block h-3 w-0.5 origin-bottom rounded-full bg-current"
-                animate={prefersReducedMotion ? { scaleY: index === 1 ? 0.85 : 0.55 } : { scaleY: [...frames] }}
-                transition={
-                  prefersReducedMotion
-                    ? undefined
-                    : {
-                        duration: 1.25 + index * 0.14,
-                        repeat: Infinity,
-                        delay: index * 0.15,
-                        ease: 'easeInOut',
-                      }
-                }
+          <motion.p
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={prefersReducedMotion ? { duration: 0.01 } : { ...SPRING_REVEAL, delay: 0.05 }}
+            className="mt-2.5 text-sm leading-relaxed text-muted-foreground"
+          >
+            建一个房间，或者输入房间号直接进去。
+          </motion.p>
+
+          {/* Q-Bouncy Action Row: Liquid Island Bloom Create + Elastic Expanding Join Pill */}
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={prefersReducedMotion ? { duration: 0.01 } : { ...SPRING_REVEAL, delay: 0.1 }}
+            className="mt-6 flex w-full flex-col gap-3 sm:flex-row sm:items-center"
+          >
+            <button
+              ref={createBtnRef}
+              type="button"
+              onClick={handleCreate}
+              disabled={actionLoading}
+              onAnimationEnd={(e) => e.currentTarget.classList.remove('mt-jelly-boing')}
+              className="mt-jelly-island-btn inline-flex h-[46px] shrink-0 items-center justify-center rounded-full px-5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50"
+            >
+              <Plus className="mt-jelly-island-btn__plus mr-2 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>创建房间</span>
+              <span aria-hidden="true" className="mt-jelly-island-btn__extra">
+                <span className="mt-jelly-island-btn__badge">
+                  <ArrowRight className="h-3 w-3" />
+                </span>
+              </span>
+            </button>
+
+            <div
+              data-has-value={joinReady ? 'true' : undefined}
+              className="mt-elastic-join flex h-[46px] w-full items-center gap-1.5 rounded-full pl-4 pr-1.5"
+            >
+              <span
+                aria-hidden="true"
+                className="mt-elastic-join__hash select-none font-mono text-sm font-bold text-muted-foreground/55"
+              >
+                #
+              </span>
+              <input
+                type="text"
+                value={directRoomId}
+                onChange={(e) => onDirectRoomIdChange(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && onDirectJoin()}
+                placeholder="输入房间号..."
+                aria-label="输入房间号"
+                className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground/55 focus:outline-none"
               />
-            ))}
-          </span>
-          实时同步音乐播放
-        </motion.div>
+              <button
+                type="button"
+                onClick={handleJoinClick}
+                disabled={actionLoading}
+                data-ready={joinReady ? 'true' : undefined}
+                onAnimationEnd={(e) => e.currentTarget.classList.remove('mt-jelly-boing')}
+                className="mt-elastic-join__go inline-flex h-[34px] shrink-0 items-center gap-1 rounded-full px-3.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:pointer-events-none disabled:opacity-50"
+              >
+                <span>加入</span>
+                <ArrowRight className="mt-elastic-join__arrow h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </motion.div>
 
-        <motion.h1
-          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 12, filter: 'blur(5px)' }}
-          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-          transition={{ duration: 0.56, delay: prefersReducedMotion ? 0 : 0.12, ease: REVEAL_EASE }}
-          className="mt-hero-title text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
-        >
-          和朋友一起听歌
-        </motion.h1>
+          {/* Subtle factual stats — omit "0 人在线" so quiet lobbies stay graceful */}
+          {stats.roomCount > 0 && (
+            <motion.div
+              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.35, delay: prefersReducedMotion ? 0 : 0.16 }}
+              className="mt-5 flex items-center gap-4 text-xs text-muted-foreground/75"
+            >
+              <span className="inline-flex items-center gap-1.5 tabular-nums">
+                <span
+                  aria-hidden="true"
+                  className="mt-live-dot !h-1.5 !w-1.5"
+                  data-active={stats.playingRooms > 0 ? 'true' : undefined}
+                />
+                <strong className="font-semibold text-foreground/90">
+                  <OdometerNumber
+                    value={stats.playingRooms > 0 ? stats.playingRooms : stats.roomCount}
+                    reducedMotion={prefersReducedMotion}
+                  />
+                </strong>
+                <span>{stats.playingRooms > 0 ? '个房间播放中' : '个房间就绪'}</span>
+              </span>
+              {stats.totalListeners > 0 && (
+                <span className="inline-flex items-center gap-1 tabular-nums">
+                  <strong className="font-semibold text-foreground/90">
+                    <OdometerNumber value={stats.totalListeners} reducedMotion={prefersReducedMotion} />
+                  </strong>
+                  <span>人在线</span>
+                </span>
+              )}
+            </motion.div>
+          )}
+        </div>
 
-        <motion.p
-          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.48, delay: prefersReducedMotion ? 0 : 0.2, ease: REVEAL_EASE }}
-          className="mt-2 text-sm text-muted-foreground"
-        >
-          创建或加入一个房间，实时同步音乐播放
-        </motion.p>
-      </div>
-
-      <div className="mt-hero__wave" aria-hidden="true">
-        <svg viewBox="0 0 1200 26" preserveAspectRatio="none">
-          <path
-            className="mt-hero__wave-path-1"
-            d="M0 14 Q40 4 80 14 T160 14 T240 14 T320 14 T400 14 T480 14 T560 14 T640 14 T720 14 T800 14 T880 14 T960 14 T1040 14 T1120 14 T1200 14 T1280 14 T1360 14"
+        {/* Right: Stacked Physical Vinyl Crate */}
+        <div className="lg:col-span-6">
+          <LiveTurntableShowcase
+            rooms={rooms}
+            isLoading={isLoading}
+            onRoomClick={onRoomClick}
+            onCreateClick={onCreateClick}
           />
-          <path
-            className="mt-hero__wave-path-2"
-            d="M0 16 Q40 24 80 16 T160 16 T240 16 T320 16 T400 16 T480 16 T560 16 T640 16 T720 16 T800 16 T880 16 T960 16 T1040 16 T1120 16 T1200 16 T1280 16 T1360 16"
-          />
-        </svg>
+        </div>
       </div>
-    </motion.div>
+    </section>
   )
 }

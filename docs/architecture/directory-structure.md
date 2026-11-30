@@ -44,8 +44,8 @@ src/
 │   │   ├── PasswordDialog.tsx  #     输入房间密码弹窗
 │   │   ├── RoomCard.tsx        #     房间列表卡片
 │   │   ├── UserPopover.tsx     #     用户信息气泡
-│   │   ├── HeroSection.tsx     #     首页 Hero 标题区域
-│   │   ├── ActionCards.tsx     #     创建/加入房间卡片
+│   │   ├── HeroSection.tsx     #     首页顶部迎宾与 Q 弹创建/输号直达区
+│   │   ├── LiveTurntableShowcase.tsx # 首页实体唱片叠层翻页展示架
 │   │   └── RoomListSection.tsx #     活跃房间列表区域
 │   ├── TrackListItem.tsx        #   共享曲目行渲染（序号+封面+标题VIP+歌手可点击+时长+isAdded 添加按钮+可选加入歌单按钮 onAddToPlaylist，memo 优化）
 │   ├── VirtualTrackList.tsx     #   共享虚拟滚动曲目列表（@tanstack/react-virtual + 无限加载 + skeleton + 空态，forwardRef 暴露 scrollToTop；透传 onAddToPlaylist）

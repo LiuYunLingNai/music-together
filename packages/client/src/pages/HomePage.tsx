@@ -1,4 +1,3 @@
-import { ActionCards } from '@/components/Lobby/ActionCards'
 import { HeroSection } from '@/components/Lobby/HeroSection'
 import { RoomListSection } from '@/components/Lobby/RoomListSection'
 import { UserPopover } from '@/components/Lobby/UserPopover'
@@ -104,8 +103,8 @@ export default function HomePage() {
     (event: ReactPointerEvent<HTMLElement>) => {
       if (event.pointerType !== 'mouse') return
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.mt-card') : null
-      // Room cards and action cards run their own neighbor-linked spotlight and 3D tilt loops.
-      if (target?.classList.contains('mt-room-card') || target?.classList.contains('mt-action-card')) {
+      // Room cards run their own neighbor-linked spotlight and 3D tilt loops.
+      if (target?.classList.contains('mt-room-card')) {
         glowTargetRef.current = null
         return
       }
@@ -357,9 +356,9 @@ export default function HomePage() {
       {/* Main */}
       <main className="flex-1">
         <div className="mx-auto w-[min(1040px,calc(100%-32px))] py-8 sm:py-10">
-          <HeroSection />
-
-          <ActionCards
+          <HeroSection
+            rooms={rooms}
+            isLoading={isLoading}
             directRoomId={directRoomId}
             onDirectRoomIdChange={setDirectRoomId}
             onCreateClick={() => {
@@ -367,6 +366,7 @@ export default function HomePage() {
               setCreateDialogOpen(true)
             }}
             onDirectJoin={handleDirectJoin}
+            onRoomClick={handleRoomClick}
             actionLoading={actionLoading}
           />
 
