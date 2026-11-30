@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useSyncExternalStore, type CSSProperties } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { MotionConfig, useMotionValue } from 'motion/react'
 import { useShallow } from 'zustand/react/shallow'
 import { usePlayerStore } from '@/stores/playerStore'
@@ -315,6 +315,11 @@ export function FoliaPlayerStage({
     onVisualizerTuningChange,
   }
 
+  const [queueMounted, setQueueMounted] = useState(Boolean(queueOpen))
+  if (queueOpen && !queueMounted) {
+    setQueueMounted(true)
+  }
+
   return (
     <div
       className="folia-root absolute inset-0 overflow-hidden"
@@ -356,11 +361,11 @@ export function FoliaPlayerStage({
         onStartVote={onStartVote}
       />
 
-      {/* 播放列表浮岛：folia 舞台把抽屉替换为播放栏上方的暗玻璃卡片。
-          打开时才挂载（lazy + 条件渲染），代码与 DOM 都按需出现。 */}
-      {(queueOpen && onQueueOpenChange) && (
+      {/* 播放列表浮岛：首次打开时才懒加载 chunk；之后保留外壳由 AnimatePresence
+          完成水滴拉展与回收退场动画，收起后虚拟列表立即卸载。 */}
+      {queueMounted && onQueueOpenChange && (
         <Suspense fallback={null}>
-          <FoliaQueueIsland open={queueOpen} onOpenChange={onQueueOpenChange} />
+          <FoliaQueueIsland open={Boolean(queueOpen)} onOpenChange={onQueueOpenChange} />
         </Suspense>
       )}
     </div>

@@ -14,6 +14,7 @@ import { useHasHover } from '@/hooks/useHasHover'
 import { useIsMobile } from '@/hooks/useIsMobile'
 import { useAddToPlaylist } from '@/hooks/useAddToPlaylist'
 import { memo, useCallback, useContext, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AbilityContext } from '@/providers/ability-context'
 import {
@@ -79,6 +80,18 @@ interface QueueRowProps {
   onRemove: (track: Track) => void
 }
 
+/** Isolated leaf so only the single playing row subscribes to `isPlaying`. */
+const QueuePlayingEq = memo(function QueuePlayingEq() {
+  const isPlaying = usePlayerStore((s) => s.isPlaying)
+  return (
+    <span className="mt-queue-eq" data-playing={isPlaying ? 'true' : undefined} aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
+  )
+})
+
 /**
  * 虚拟列表的一行。操作条只在悬停 / 键盘聚焦 / 触摸激活时挂载：
  * 不再让十几行各常驻一套 Tooltip + backdrop-blur，滚动时也只 reconcile 变化过的行。
@@ -138,11 +151,13 @@ const QueueRow = memo(function QueueRow({
         setKeyboardFocus(false)
       }}
     >
-      {/* Index */}
-      <span className="w-5 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{index + 1}</span>
+      {/* Index or live equalizer for playing track */}
+      <span className="flex w-5 shrink-0 items-center justify-center text-center text-xs tabular-nums text-muted-foreground">
+        {isCurrent ? <QueuePlayingEq /> : index + 1}
+      </span>
 
       {/* Cover + source badge */}
-      <div className="relative shrink-0">
+      <div className="relative shrink-0 transition-transform duration-200 ease-out group-hover:scale-105">
         <QueueTrackCover track={track} className="h-9 w-9" />
         {track.source && SOURCE_STYLE[track.source] && (
           <span
@@ -184,11 +199,11 @@ const QueueRow = memo(function QueueRow({
 
       <div
         className={cn(
-          'absolute right-1 top-1/2 z-20 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-border/50 bg-popover px-1 py-0.5',
-          'pointer-events-none opacity-0',
-          'group-hover:pointer-events-auto group-hover:opacity-100',
-          'group-focus-within:pointer-events-auto group-focus-within:opacity-100',
-          isTouch && active && 'pointer-events-auto opacity-100',
+          'absolute right-1 top-1/2 z-20 flex -translate-y-1/2 items-center gap-0.5 rounded-md border border-border/50 bg-popover/95 px-1 py-0.5 shadow-lg backdrop-blur-md transition-[opacity,transform] duration-200 ease-out',
+          'pointer-events-none translate-x-2 scale-[0.96] opacity-0',
+          'group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:scale-100 group-hover:opacity-100',
+          'group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:scale-100 group-focus-within:opacity-100',
+          isTouch && active && 'pointer-events-auto translate-x-0 scale-100 opacity-100',
           !isTouch && dismissed && '!pointer-events-none !opacity-0',
         )}
         onClick={(event) => event.stopPropagation()}
@@ -463,7 +478,7 @@ const QueueList = memo(function QueueList({
   }, [open, scrollElement])
 
   return (
-    <div ref={setScrollElement} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2">
+    <div ref={setScrollElement} className="mt-scroll-feather min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2">
       {queue.length === 0 ? (
         <div className="flex h-40 items-center justify-center text-muted-foreground">播放列表为空</div>
       ) : (
@@ -568,6 +583,7 @@ export function QueueDrawer({
   const isMobile = useIsMobile() // layout: Drawer direction, height
   const hasHover = useHasHover() // interaction: hover vs touch
   const isTouch = !hasHover
+  const prefersReducedMotion = Boolean(useReducedMotion())
   const ability = useContext(AbilityContext)
   const canRemove = ability.can('remove', 'Queue')
   const isTemporaryAdmin = temporaryAdminUserId === currentUser?.id && !currentUser?.isServerAdmin
@@ -899,12 +915,40 @@ export function QueueDrawer({
   if (variant === 'island') {
     return (
       <div className="folia-queue-island" data-open={open || undefined} aria-hidden={!open}>
-        {open && (
-          <div className="folia-queue-island__card" role="dialog" aria-label="播放列表">
-            {header}
-            {list}
-          </div>
-        )}
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              key="folia-queue-card"
+              data-floating-island=""
+              initial={
+                prefersReducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: 20, scale: 0.74, clipPath: 'inset(84% 6% 0% 80% round 24px)' }
+              }
+              animate={
+                prefersReducedMotion
+                  ? { opacity: 1 }
+                  : { opacity: 1, y: 0, scale: 1, clipPath: 'inset(0% 0% 0% 0% round 24px)' }
+              }
+              exit={
+                prefersReducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: 18, scale: 0.76, clipPath: 'inset(84% 6% 0% 80% round 24px)' }
+              }
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0.01 }
+                  : { duration: 0.36, ease: [0.22, 1.16, 0.36, 1] }
+              }
+              className="folia-queue-island__card"
+              role="dialog"
+              aria-label="播放列表"
+            >
+              {header}
+              {list}
+            </motion.div>
+          )}
+        </AnimatePresence>
         <BilibiliMetadataDialog
           track={metadataTrack}
           roomId={roomId}

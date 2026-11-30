@@ -5,6 +5,7 @@ import { BouncingSlider } from './BouncingSlider'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatTime } from '@/lib/format'
 import { getActiveTransitionCue, shouldDrawCue, subscribeTransitionCue } from '@/lib/automix/transitionCue'
+import { getHeatRevision, getTrackHeatBins, subscribeTrackHeat } from '@/lib/roomAtmosphere'
 import { AbilityContext } from '@/providers/ability-context'
 import { useSocketContext } from '@/providers/socket-context'
 import { usePlayerStore } from '@/stores/playerStore'
@@ -111,6 +112,47 @@ interface ProgressControlProps {
   onSeek: (time: number) => void
 }
 
+/** Smooth emotion heatmap silhouette hovering above the progress rail (updates only on reaction/chat spikes). */
+const ProgressHeatmapOverlay = memo(function ProgressHeatmapOverlay() {
+  const trackId = usePlayerStore((s) => s.currentTrack?.id ?? null)
+  const rev = useSyncExternalStore(subscribeTrackHeat, getHeatRevision, getHeatRevision)
+  const bins = rev >= 0 ? getTrackHeatBins(trackId) : null
+  if (!bins) return null
+
+  let peak = 0
+  for (let i = 0; i < bins.length; i++) {
+    if (bins[i]! > peak) peak = bins[i]!
+  }
+  if (peak < 0.02) return null
+
+  const w = 300
+  const h = 22
+  const pts = bins.map((v, i) => [(i / (bins.length - 1)) * w, h - 1 - v * (h - 3)] as const)
+  let linePath = `M ${pts[0]![0].toFixed(1)} ${pts[0]![1].toFixed(1)}`
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1]!
+    const curr = pts[i]!
+    const mx = (prev[0] + curr[0]) / 2
+    const my = (prev[1] + curr[1]) / 2
+    linePath += ` Q ${prev[0].toFixed(1)} ${prev[1].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`
+  }
+  const last = pts[pts.length - 1]!
+  linePath += ` L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`
+  const areaPath = `${linePath} L ${w} ${h} L 0 ${h} Z`
+
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox={`0 0 ${w} ${h}`}
+      preserveAspectRatio="none"
+      className="mt-heatmap-wave pointer-events-none absolute -top-4 left-0 h-[18px] w-full overflow-visible"
+    >
+      <path d={areaPath} className="mt-heatmap-wave__area" />
+      <path d={linePath} className="mt-heatmap-wave__line" />
+    </svg>
+  )
+})
+
 /** Keep the 10 Hz playback clock isolated from the buttons and tooltips. */
 const ProgressControl = memo(function ProgressControl({ disabled, canSeek, onSeek }: ProgressControlProps) {
   const currentTime = usePlayerStore((s) => s.currentTime)
@@ -139,6 +181,7 @@ const ProgressControl = memo(function ProgressControl({ disabled, canSeek, onSee
       style={{ '--mt-transition-pulse': `${pulseSec}s` } as CSSProperties}
     >
       <div className="relative">
+        <ProgressHeatmapOverlay />
         <span aria-hidden="true" className="mt-transition-glow">
           <span className="mt-transition-glow-inner" />
         </span>
@@ -201,6 +244,7 @@ export const PlayerControls = memo(function PlayerControls({
   const canVote = ability.can('vote', 'Player')
   const [skipCooldown, setSkipCooldown] = useState(false)
   const [playCooldown, setPlayCooldown] = useState(false)
+  const [skipKick, setSkipKick] = useState<{ dir: 'prev' | 'next'; seq: number } | null>(null)
   const cooldownTimer = useRef<ReturnType<typeof setTimeout>>(null)
   const playCooldownTimer = useRef<ReturnType<typeof setTimeout>>(null)
   const wrapperRef = useRef<HTMLDivElement>(null)
@@ -231,6 +275,7 @@ export const PlayerControls = memo(function PlayerControls({
 
   const handleSkip = (action: () => void, voteAction: 'next' | 'prev') => {
     if (skipCooldown) return
+    setSkipKick((prev) => ({ dir: voteAction, seq: (prev?.seq ?? 0) + 1 }))
     if (ability.can(voteAction, 'Player')) {
       action()
     } else if (canVote) {
@@ -326,7 +371,12 @@ export const PlayerControls = memo(function PlayerControls({
                         onClick={() => handleSkip(onPrev, 'prev')}
                         aria-label="上一首"
                       >
-                        <SkipBack className="size-5" fill="currentColor" />
+                        <span
+                          key={skipKick?.dir === 'prev' ? skipKick.seq : 0}
+                          className={skipKick?.dir === 'prev' ? 'mt-skip-kick-left inline-flex' : 'inline-flex'}
+                        >
+                          <SkipBack className="size-5" fill="currentColor" />
+                        </span>
                       </Button>
                     </motion.div>
                   </TooltipTrigger>
@@ -365,7 +415,12 @@ export const PlayerControls = memo(function PlayerControls({
                       onClick={() => handleSkip(onNext, 'next')}
                       aria-label="下一首"
                     >
-                      <SkipForward className="size-5" fill="currentColor" />
+                      <span
+                        key={skipKick?.dir === 'next' ? skipKick.seq : 0}
+                        className={skipKick?.dir === 'next' ? 'mt-skip-kick-right inline-flex' : 'inline-flex'}
+                      >
+                        <SkipForward className="size-5" fill="currentColor" />
+                      </span>
                     </Button>
                   </motion.div>
                 </TooltipTrigger>

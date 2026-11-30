@@ -88,7 +88,7 @@ function PlaylistList({ playlists, onSelect, hasMore, loadingMore, onLoadMore }:
         {playlists.map((playlist, index) => (
           <button
             key={`${playlist.source}-${playlist.id}-${index}`}
-            className="hover:bg-accent flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-lg p-2 text-left transition-colors"
+            className="group hover:bg-accent flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-lg p-2 text-left transition-colors"
             onClick={() => onSelect(playlist)}
           >
             {(playlist.thumbnailCover ?? playlist.cover) ? (
@@ -96,7 +96,7 @@ function PlaylistList({ playlists, onSelect, hasMore, loadingMore, onLoadMore }:
                 src={playlist.thumbnailCover ?? playlist.cover}
                 alt={playlist.name}
                 referrerPolicy="no-referrer"
-                className="h-12 w-12 shrink-0 rounded-md object-cover"
+                className="h-12 w-12 shrink-0 rounded-md object-cover transition-transform duration-200 ease-out group-hover:scale-105"
                 loading="lazy"
               />
             ) : (
@@ -162,11 +162,14 @@ function UnifiedTrackList({
           <div
             key={group.key}
             className={cn(
-              'flex items-start gap-3 px-3 py-3 transition-colors hover:bg-muted/40',
+              'group flex items-start gap-3 px-3 py-3 transition-colors hover:bg-muted/40',
               index > 0 && 'border-t',
             )}
           >
-            <QueueTrackCover track={primary} className="mt-0.5 h-11 w-11 shrink-0 rounded-md" />
+            <QueueTrackCover
+              track={primary}
+              className="mt-0.5 h-11 w-11 shrink-0 rounded-md transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:scale-105"
+            />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span className="truncate text-sm font-medium">{group.title}</span>
@@ -204,14 +207,16 @@ function UnifiedTrackList({
                         added ? ' · 已加入' : ' · 点击加入'
                       }`}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors',
-                        added ? 'border-transparent bg-muted text-muted-foreground' : 'bg-background hover:bg-muted',
+                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-[background-color,border-color,color,transform] duration-150 active:scale-90',
+                        added
+                          ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-400'
+                          : 'bg-background hover:bg-muted',
                       )}
                     >
                       <span className={cn('h-1.5 w-1.5 rounded-full', PLATFORM_ACTIVE[candidate.source])} />
                       {PLATFORM_SHORT_LABELS[candidate.source]}
                       {candidate.vip && <span className="text-[9px] font-bold text-amber-500">VIP</span>}
-                      {added ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3 opacity-60" />}
+                      {added ? <Check className="mt-check-draw h-3 w-3" /> : <Plus className="h-3 w-3 opacity-60" />}
                     </button>
                   )
                 })}
@@ -224,11 +229,14 @@ function UnifiedTrackList({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 px-2.5"
+                className={cn(
+                  'h-8 px-2.5 transition-[background-color,border-color,color,transform] duration-150 active:scale-95',
+                  primaryAdded && 'border-emerald-500/35 bg-emerald-500/12 text-emerald-400',
+                )}
                 disabled={primaryAdded}
                 onClick={() => onAddTrack(primary)}
               >
-                {primaryAdded ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                {primaryAdded ? <Check className="mt-check-draw h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                 <span className="ml-1 hidden sm:inline">{primaryAdded ? '已加入' : '加入'}</span>
               </Button>
               <Button
@@ -694,7 +702,7 @@ export function SearchDialog({ open, onOpenChange, onAddToQueue, onInsertAfterCu
                     value={keyword}
                     onChange={(e) => setKeyword(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                    className="flex-1"
+                    className="mt-join-input flex-1"
                     autoFocus
                     aria-label="搜索关键词"
                   />

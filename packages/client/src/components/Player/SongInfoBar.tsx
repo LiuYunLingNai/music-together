@@ -9,7 +9,7 @@ import { usePlayerStore } from '@/stores/playerStore'
 import { useRoomStore } from '@/stores/roomStore'
 import { Heart, MessageSquare, Volume2, VolumeX } from 'lucide-react'
 import { motion } from 'motion/react'
-import { memo, useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState, type CSSProperties } from 'react'
 import { SONG_INFO_TRANSITION } from './constants'
 import { QualityBadge } from './QualityBadge'
 import { RoomReactionButton } from './RoomReactionsOverlay'
@@ -36,6 +36,12 @@ function VolumeControl({
   toggleMute: () => void
 }) {
   const [popoverOpen, setPopoverOpen] = useState(false)
+  const [mutePopSeq, setMutePopSeq] = useState(0)
+
+  const handleToggleMute = () => {
+    setMutePopSeq((n) => n + 1)
+    toggleMute()
+  }
 
   return (
     <Tooltip delayDuration={300} open={popoverOpen ? false : undefined}>
@@ -48,14 +54,18 @@ function VolumeControl({
               className="h-[2.25em] w-[2.25em] text-[1em] text-primary/75 hover:bg-primary/10 hover:text-primary active:scale-90 transition-transform"
               aria-label={volume === 0 ? '取消静音' : '调节音量'}
             >
-              {volume === 0 ? <VolumeX className="size-[1.25em]" /> : <Volume2 className="size-[1.25em]" />}
+              <span key={mutePopSeq} className={mutePopSeq > 0 ? 'mt-vol-pop inline-flex' : 'inline-flex'}>
+                {volume === 0 ? <VolumeX className="size-[1.25em]" /> : <Volume2 className="size-[1.25em]" />}
+              </span>
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
         <TooltipContent>音量</TooltipContent>
         <PopoverContent side="top" align="center" className="flex w-44 items-center gap-2 rounded-xl px-3 py-2">
-          <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-primary/75" onClick={toggleMute}>
-            {volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+          <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-primary/75" onClick={handleToggleMute}>
+            <span key={mutePopSeq} className={mutePopSeq > 0 ? 'mt-vol-pop inline-flex' : 'inline-flex'}>
+              {volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+            </span>
           </Button>
           <Slider min={0} max={100} value={[volume * 100]} onValueChange={([v]) => setVolume(v / 100)} />
           <span className="w-8 shrink-0 text-right text-xs tabular-nums text-white/50">{Math.round(volume * 100)}</span>
@@ -84,6 +94,13 @@ export const SongInfoBar = memo(function SongInfoBar({
   const volume = usePlayerStore((s) => s.volume)
   const setVolume = usePlayerStore((s) => s.setVolume)
   const prevVolumeRef = useRef(0.8)
+  const [heartBurst, setHeartBurst] = useState<{ mode: 'like' | 'unlike'; seq: number } | null>(null)
+
+  const handleLikeClick = useCallback(() => {
+    const nextMode = like.liked ? 'unlike' : 'like'
+    setHeartBurst((prev) => ({ mode: nextMode, seq: (prev?.seq ?? 0) + 1 }))
+    void like.toggle()
+  }, [like])
 
   const toggleMute = useCallback(() => {
     if (volume === 0) {
@@ -134,13 +151,35 @@ export const SongInfoBar = memo(function SongInfoBar({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-[2.25em] w-[2.25em] text-[1em] text-primary/75 hover:bg-primary/10 hover:text-primary"
-                    onClick={() => void like.toggle()}
+                    data-liked={like.liked ? 'true' : undefined}
+                    className="mt-heart-btn relative h-[2.25em] w-[2.25em] text-[1em] text-primary/75 hover:bg-primary/10 hover:text-primary"
+                    onClick={handleLikeClick}
                     disabled={like.busy}
                     aria-label={like.liked ? '取消喜欢' : '喜欢'}
                     aria-pressed={like.liked}
                   >
-                    <Heart className="size-[1.25em]" fill={like.liked ? 'currentColor' : 'none'} />
+                    {heartBurst?.mode === 'like' && (
+                      <span key={heartBurst.seq} aria-hidden="true" className="mt-heart-fx">
+                        <span className="mt-heart-ring" />
+                        <span className="mt-heart-sparks">
+                          {[0, 60, 120, 180, 240, 300].map((deg) => (
+                            <i key={deg} style={{ '--mt-spark-angle': `${deg}deg` } as CSSProperties} />
+                          ))}
+                        </span>
+                      </span>
+                    )}
+                    <span
+                      key={heartBurst?.seq ?? 0}
+                      className={
+                        heartBurst?.mode === 'like'
+                          ? 'mt-heart-pop inline-flex'
+                          : heartBurst?.mode === 'unlike'
+                            ? 'mt-heart-shrink inline-flex'
+                            : 'inline-flex'
+                      }
+                    >
+                      <Heart className="size-[1.25em]" fill={like.liked ? 'currentColor' : 'none'} />
+                    </span>
                   </Button>
                 </motion.div>
               </TooltipTrigger>

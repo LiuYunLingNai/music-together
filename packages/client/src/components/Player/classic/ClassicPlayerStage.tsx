@@ -513,16 +513,25 @@ export function ClassicPlayerStage({
                   <div
                     className="mt-desktop-cover-wrap relative aspect-square"
                     data-playing={isPlaying ? 'true' : 'false'}
+                    data-has-vinyl={currentTrack && !coverIsVideo ? 'true' : undefined}
                     style={{
                       width: coverWidth ? `min(${coverWidth}px, 100cqw, 100cqh)` : 'min(100cqw, 100cqh)',
                     }}
                   >
                     <div aria-hidden="true" className="mt-desktop-cover-shadow" />
+                    {currentTrack && !coverIsVideo && (
+                      <div aria-hidden="true" className="mt-stage-vinyl">
+                        <div className="mt-stage-vinyl__spin">
+                          <span className="mt-stage-vinyl__label" />
+                        </div>
+                      </div>
+                    )}
                     <div
+                      key={currentTrack?.id ?? 'empty'}
                       ref={desktopCoverRef}
                       onPointerMove={handleDesktopCoverMove}
                       onPointerLeave={handleDesktopCoverLeave}
-                      className="mt-desktop-cover relative h-full w-full overflow-hidden rounded-3xl shadow-lg shadow-black/20"
+                      className="mt-desktop-cover mt-desktop-cover-swap relative h-full w-full overflow-hidden rounded-3xl shadow-lg shadow-black/20"
                     >
                       <CoverArt track={currentTrack} videoUrl={videoCoverUrl} />
                       <div aria-hidden="true" className="mt-desktop-cover-glare" />

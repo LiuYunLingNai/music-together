@@ -217,11 +217,20 @@ export function FoliaControlBar({
           )}
         </AnimatePresence>
         {!settings.manualHide && (
-          <div className="folia-console__frame">
+          <div
+            data-floating-island=""
+            data-island-magnetic="true"
+            data-chroma-wave-target=""
+            data-chroma-wave-order="4"
+            data-playing={playing ? 'true' : undefined}
+            className="folia-console__frame mt-floating-island-capsule"
+          >
+            <span aria-hidden="true" className="folia-capsule-beat-glow" />
             <motion.div
               ref={capsuleRef}
               layout
               transition={{ layout: reduceMotion ? { duration: 0 } : CONTROL_LAYOUT_SPRING }}
+              data-floating-island=""
               className="folia-console__inner"
               data-expanded={expanded || undefined}
               tabIndex={0}
@@ -253,6 +262,7 @@ export function FoliaControlBar({
               }}
               onClick={handleCapsuleClick}
             >
+              <span aria-hidden="true" className="mt-island-chroma" />
               {expanded ? (
                 <div className="folia-capsule__expanded">
                   <div className="folia-capsule__play-slot">

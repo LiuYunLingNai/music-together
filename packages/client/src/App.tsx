@@ -93,7 +93,16 @@ export default function App() {
           <ErrorBoundary FallbackComponent={ErrorFallback} onReset={() => window.location.reload()}>
             <AnimatedRoutes />
           </ErrorBoundary>
-          <Toaster position="top-center" richColors />
+          <Toaster
+            position="top-center"
+            theme="dark"
+            richColors
+            offset={{ top: 68 }}
+            mobileOffset={{ top: 60 }}
+            toastOptions={{
+              className: 'mt-sonner-toast',
+            }}
+          />
         </TooltipProvider>
       </SocketProvider>
     </BrowserRouter>

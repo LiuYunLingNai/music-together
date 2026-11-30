@@ -104,8 +104,8 @@ export default function HomePage() {
     (event: ReactPointerEvent<HTMLElement>) => {
       if (event.pointerType !== 'mouse') return
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.mt-card') : null
-      // Room cards run their own neighbor-linked spotlight and 3D tilt loop inside RoomListSection.
-      if (target?.classList.contains('mt-room-card')) {
+      // Room cards and action cards run their own neighbor-linked spotlight and 3D tilt loops.
+      if (target?.classList.contains('mt-room-card') || target?.classList.contains('mt-action-card')) {
         glowTargetRef.current = null
         return
       }
@@ -342,9 +342,13 @@ export default function HomePage() {
       {/* Header */}
       <header className="border-b border-border/50 bg-background/80 backdrop-blur-md">
         <div className="mx-auto flex w-[min(1040px,calc(100%-32px))] items-center justify-between py-3">
-          <div className="flex items-center gap-2.5">
-            <Headphones className="h-5 w-5 text-primary" />
-            <span className="text-base font-semibold tracking-tight text-foreground">Music Together</span>
+          <div className="mt-home-brand flex items-center gap-2.5">
+            <span className="mt-home-brand__icon" aria-hidden="true">
+              <Headphones className="mt-home-brand__headphones h-4 w-4 text-primary" />
+            </span>
+            <span className="mt-home-brand__title text-base font-semibold tracking-tight text-foreground">
+              Music Together
+            </span>
           </div>
           <UserPopover />
         </div>
@@ -386,7 +390,7 @@ export default function HomePage() {
               v{__APP_VERSION__}
               {hasUpdate && (
                 <span
-                  className="absolute -right-2 -top-1 h-2 w-2 rounded-full bg-red-500"
+                  className="mt-update-dot absolute -right-2.5 -top-1 h-2 w-2 rounded-full bg-red-500"
                   title="有新版本可用，刷新页面以更新"
                 />
               )}
@@ -396,9 +400,9 @@ export default function HomePage() {
             href="https://github.com/LiuYunLingNai/music-together"
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            className="mt-footer-gh flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
-            <Github className="h-3.5 w-3.5" />
+            <Github className="mt-footer-gh__icon h-3.5 w-3.5" />
             GitHub
           </a>
         </div>

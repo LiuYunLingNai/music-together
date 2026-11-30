@@ -13,6 +13,7 @@ import { resolveStageFamily, type StageMode } from '@/components/Player/stages/r
 import { useVisualStageSupport } from '@/hooks/useVisualStageSupport'
 import { runViewTransition } from '@/lib/viewTransition'
 import { ChatPanel } from '@/components/Chat/ChatPanel'
+import { ChatCometsOverlay } from '@/components/Chat/ChatCometsOverlay'
 import { HotSongsPanel } from '@/components/Room/HotSongsPanel'
 import { RoomHeader } from '@/components/Room/RoomHeader'
 import { SearchDialog } from '@/components/Overlays/SearchDialog'
@@ -42,6 +43,8 @@ import { useSocketContext } from '@/providers/socket-context'
 import { AbilityProvider } from '@/providers/AbilityProvider'
 import { AbilityContext } from '@/providers/ability-context'
 import { useClockSync } from '@/hooks/useClockSync'
+import { useFloatingIslandFx } from '@/hooks/room/useFloatingIslandFx'
+import { COARSE_POINTER_QUERY } from '@/lib/pointer'
 import { storage } from '@/lib/storage'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { usePlayerStore } from '@/stores/playerStore'
@@ -232,6 +235,7 @@ function RoomSidePanel({ side, label, width, children }: RoomSidePanelProps) {
   return (
     <motion.aside
       ref={panelRef}
+      data-floating-island=""
       aria-label={label}
       initial={{ opacity: 0, x: offset }}
       animate={{ opacity: 1, x: 0 }}
@@ -589,6 +593,25 @@ export default function RoomPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [supportsDesktopShortcuts, settingsOpen, accountsOpen, passwordNeeded, artistPageOpen])
 
+  const [stageContainer, setStageContainer] = useState<HTMLDivElement | null>(null)
+  const coarsePointer = useMediaQuery(COARSE_POINTER_QUERY)
+  const currentTrackId = usePlayerStore((s) => s.currentTrack?.id ?? null)
+  const { headerSubmerged, wakeHeader } = useFloatingIslandFx({
+    container: stageContainer,
+    blocked:
+      searchOpen ||
+      queueOpen ||
+      settingsOpen ||
+      accountsOpen ||
+      artistPageOpen ||
+      passwordNeeded ||
+      activeVote !== null ||
+      hotSongsMobileOpen ||
+      (!showDesktopChat && chatOpen),
+    trackId: currentTrackId,
+    coarsePointer,
+  })
+
   const handleLeaveRoom = useCallback(() => {
     isLeavingRef.current = true
     leaveRoom()
@@ -656,7 +679,11 @@ export default function RoomPage() {
         className="mt-room-page mt-page-surface"
       >
         <GlobalBackground roomScoped />
-        <div className="relative h-dvh w-full overflow-hidden bg-transparent" style={playerStageStyle}>
+        <div
+          ref={setStageContainer}
+          className="relative h-dvh w-full overflow-hidden bg-transparent"
+          style={playerStageStyle}
+        >
           <div className="mt-player-stage h-full w-full">
             <AudioPlayer
               onPlay={play}
@@ -688,6 +715,8 @@ export default function RoomPage() {
             onOpenHotSongs={openHotSongs}
             onLeaveRoom={handleLeaveRoom}
             chatUnreadCount={chatUnreadCount}
+            submerged={headerSubmerged}
+            onDynamicEvent={wakeHeader}
             stageSwitcher={
               !visualDisabled ? <StageSwitcher mode={activeStageMode} onSelect={handleSelectStage} /> : undefined
             }
@@ -714,6 +743,8 @@ export default function RoomPage() {
               </RoomSidePanel>
             ) : null}
           </AnimatePresence>
+
+          <ChatCometsOverlay enabled={showDesktopChat && !chatOpen} onOpenChat={openChat} />
 
           {showDesktopHotSongs && !hotSongsOpen ? (
             <button

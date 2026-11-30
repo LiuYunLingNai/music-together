@@ -34,19 +34,16 @@ export function InteractionGate({ onStart, roomName, hasPassword, passwordError 
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background px-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 backdrop-blur-md">
       <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-        className="flex w-full max-w-sm flex-col items-center gap-6 rounded-2xl border border-border bg-card p-10 shadow-lg"
+        initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.94 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 300, damping: 24 }}
+        className="mt-card-strong flex w-full max-w-sm flex-col items-center gap-6 rounded-3xl p-9 shadow-2xl"
       >
-        <motion.div
-          animate={prefersReducedMotion ? {} : { rotate: [0, 5, -5, 0] }}
-          transition={prefersReducedMotion ? {} : { duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-        >
-          <Headphones className="h-16 w-16 text-primary" />
-        </motion.div>
+        <div className="mt-gate-orb" aria-hidden="true">
+          <Headphones className="h-9 w-9 text-primary" />
+        </div>
 
         <div className="flex flex-col items-center gap-1.5">
           <h2 className="text-xl font-semibold">准备就绪</h2>
@@ -103,7 +100,7 @@ export function InteractionGate({ onStart, roomName, hasPassword, passwordError 
             </div>
           )}
 
-          <Button type="submit" size="lg" className="w-full" disabled={!canStart} aria-label="开始收听">
+          <Button type="submit" size="lg" className="mt-btn-shimmer w-full" disabled={!canStart} aria-label="开始收听">
             开始收听
           </Button>
         </form>

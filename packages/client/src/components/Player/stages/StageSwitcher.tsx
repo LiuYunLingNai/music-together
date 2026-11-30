@@ -79,7 +79,14 @@ export function StageSwitcher({ mode, onSelect }: StageSwitcherProps) {
 
   return (
     <div className="flex items-center gap-1" role="group" aria-label="切换播放器舞台">
-      <div className="flex items-center rounded-full border border-white/10 bg-black/40 p-1 shadow-lg backdrop-blur-md">
+      <div
+        data-floating-island=""
+        data-island-magnetic="true"
+        data-chroma-wave-target=""
+        data-chroma-wave-order="2"
+        className="mt-floating-island flex items-center rounded-full p-1"
+      >
+        <span aria-hidden="true" className="mt-island-chroma" />
         {SEGMENTS.map(({ family, label, icon: Icon }) => {
           const active = family === activeFamily
           const content = (

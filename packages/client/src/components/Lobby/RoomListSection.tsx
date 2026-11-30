@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { RoomListItem } from '@music-together/shared'
 import { RoomCard } from './RoomCard'
 import { Skeleton } from '@/components/ui/skeleton'
+import { OdometerNumber } from '@/components/ui/odometer-number'
 
 interface RoomListSectionProps {
   rooms: RoomListItem[]
@@ -97,10 +98,17 @@ export function RoomListSection({ rooms, isLoading, onRoomClick }: RoomListSecti
   return (
     <>
       <div className="mb-4">
-        <h2 className="text-lg font-semibold text-foreground/80">
-          活跃房间
+        <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-foreground/85">
+          <span
+            aria-hidden="true"
+            className="mt-live-dot"
+            data-active={!isLoading && rooms.length > 0 ? 'true' : undefined}
+          />
+          <span>活跃房间</span>
           {!isLoading && rooms.length > 0 && (
-            <span className="ml-2 text-sm font-normal tabular-nums text-muted-foreground">({rooms.length})</span>
+            <span className="inline-flex items-center text-sm font-normal tabular-nums text-muted-foreground">
+              (<OdometerNumber value={rooms.length} reducedMotion={prefersReducedMotion} />)
+            </span>
           )}
         </h2>
       </div>
@@ -108,7 +116,11 @@ export function RoomListSection({ rooms, isLoading, onRoomClick }: RoomListSecti
       {isLoading ? (
         <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="mt-card flex min-h-[126px] flex-col justify-between rounded-2xl p-4 sm:p-5">
+            <div
+              key={i}
+              style={{ animationDelay: `${i * 180}ms` }}
+              className="mt-card mt-skel-wave flex min-h-[126px] flex-col justify-between overflow-hidden rounded-2xl p-4 sm:p-5"
+            >
               <div className="flex items-start gap-3">
                 <Skeleton className="h-[52px] w-[52px] shrink-0 rounded-xl sm:h-[60px] sm:w-[60px]" />
                 <div className="flex-1 space-y-2 pt-1">
@@ -125,14 +137,16 @@ export function RoomListSection({ rooms, isLoading, onRoomClick }: RoomListSecti
         </div>
       ) : rooms.length === 0 ? (
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.25 }}
+          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: prefersReducedMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
           className="mt-card flex flex-col items-center gap-4 rounded-2xl border-dashed bg-card/50 px-8 py-16 text-center"
         >
-          <Music className="h-10 w-10 text-muted-foreground/25" />
+          <div className="mt-empty-orb" aria-hidden="true">
+            <Music className="h-7 w-7 text-primary/80" />
+          </div>
           <div>
-            <p className="text-base font-medium text-foreground/60">还没有活跃的房间</p>
+            <p className="text-base font-medium text-foreground/75">还没有活跃的房间</p>
             <p className="mt-1 text-sm text-muted-foreground">创建一个房间，邀请朋友一起听歌</p>
           </div>
         </motion.div>

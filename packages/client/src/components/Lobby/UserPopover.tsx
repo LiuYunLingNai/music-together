@@ -75,7 +75,7 @@ export function UserPopover() {
         <Button
           variant="ghost"
           size="icon"
-          className="h-9 w-9 rounded-full border border-border/60"
+          className="mt-avatar-trigger h-9 w-9 rounded-full border border-border/60"
           aria-label="个人资料"
         >
           {profile?.avatarUrl ? (
