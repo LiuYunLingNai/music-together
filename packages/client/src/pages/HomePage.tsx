@@ -86,10 +86,7 @@ export default function HomePage() {
   )
 
   useEffect(() => {
-    if (!resolvedBackgroundUrl) {
-      setWallpaperAnalysis(null)
-      return
-    }
+    if (!resolvedBackgroundUrl) return
     let cancelled = false
     void analyzeWallpaperArtwork(resolvedBackgroundUrl, backgroundBrightness / 100).then((result) => {
       if (!cancelled) setWallpaperAnalysis(result)

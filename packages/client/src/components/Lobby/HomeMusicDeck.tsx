@@ -26,6 +26,12 @@ const SPECTRUM_PROFILE = [
   0.78, 0.9, 0.68, 0.84, 0.74, 0.56, 0.72, 0.52, 0.4, 0.26,
 ]
 
+function selectFeaturedRooms(rooms: readonly RoomListItem[]): RoomListItem[] {
+  const rankedRooms = [...rooms].sort((a, b) => b.userCount - a.userCount)
+  const playingRooms = rankedRooms.filter((room) => Boolean(room.currentTrackTitle))
+  return (playingRooms.length ? playingRooms : rankedRooms).slice(0, 6)
+}
+
 function DeckCoverImage({ rawCover, title }: { rawCover?: string | null; title: string }) {
   const candidates = useMemo(() => {
     const trimmed = rawCover?.trim()
@@ -140,19 +146,17 @@ const LiveLyricViewport = memo(function LiveLyricViewport({
     return 1
   }, [hasRealLyrics, realLines, room.currentPlayTime])
 
-  const [activeIndex, setActiveIndex] = useState(initialIndex)
-  const syncAnchorRef = useRef<{ baseTime: number; anchoredAt: number }>({
-    baseTime: room.currentPlayTime ?? 0,
-    anchoredAt: Date.now(),
-  })
+  const syncPoint = useMemo(
+    () => ({ roomId: room.id, lyricKey, baseTime: room.currentPlayTime ?? 0, initialIndex }),
+    [room.id, lyricKey, room.currentPlayTime, initialIndex],
+  )
+  const [lyricTick, setLyricTick] = useState<{ syncPoint: typeof syncPoint; index: number } | null>(null)
+  const activeIndex = lyricTick?.syncPoint === syncPoint ? lyricTick.index : initialIndex
+  const anchoredAtRef = useRef(0)
 
   useEffect(() => {
-    syncAnchorRef.current = {
-      baseTime: room.currentPlayTime ?? 0,
-      anchoredAt: Date.now(),
-    }
-    setActiveIndex(initialIndex)
-  }, [initialIndex, room.id, room.currentPlayTime, lyricKey])
+    anchoredAtRef.current = Date.now()
+  }, [syncPoint])
 
   useEffect(() => {
     if (paused || reducedMotion || !hasTrack || displayLines.length <= 1) return
@@ -160,23 +164,29 @@ const LiveLyricViewport = memo(function LiveLyricViewport({
     if (hasRealLyrics && room.isPlaying) {
       const duration = room.currentTrackDuration ?? 0
       const timer = window.setInterval(() => {
-        const elapsed = (Date.now() - syncAnchorRef.current.anchoredAt) / 1000
-        let playTime = syncAnchorRef.current.baseTime + elapsed
+        const elapsed = (Date.now() - anchoredAtRef.current) / 1000
+        let playTime = syncPoint.baseTime + elapsed
         if (duration > 0 && playTime > duration) {
           playTime = duration
         }
         const nextIdx = findActiveLyricIndex(realLines, playTime)
-        setActiveIndex((prev) => (prev === nextIdx ? prev : nextIdx))
+        setLyricTick((prev) => {
+          const previousIndex = prev?.syncPoint === syncPoint ? prev.index : syncPoint.initialIndex
+          return previousIndex === nextIdx ? prev : { syncPoint, index: nextIdx }
+        })
       }, 250)
       return () => window.clearInterval(timer)
     }
 
     const intervalMs = hasRealLyrics ? 3200 : 3400
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % displayLines.length)
+      setLyricTick((prev) => {
+        const previousIndex = prev?.syncPoint === syncPoint ? prev.index : syncPoint.initialIndex
+        return { syncPoint, index: (previousIndex + 1) % displayLines.length }
+      })
     }, intervalMs)
     return () => window.clearInterval(timer)
-  }, [displayLines.length, hasRealLyrics, hasTrack, paused, realLines, reducedMotion, room.currentTrackDuration, room.isPlaying])
+  }, [displayLines.length, hasRealLyrics, hasTrack, paused, realLines, reducedMotion, room.currentTrackDuration, room.isPlaying, syncPoint])
 
   const clampedIndex = Math.max(0, Math.min(activeIndex, Math.max(0, displayLines.length - 1)))
   const offsetY = (1 - clampedIndex) * LYRIC_ROW_HEIGHT
@@ -236,12 +246,7 @@ export const HomeMusicDeck = memo(function HomeMusicDeck({
   const tonearmTimerRef = useRef<number | null>(null)
   const copyTimerRef = useRef<number | null>(null)
 
-  const featuredRooms = useMemo(() => {
-    if (rooms.length === 0) return []
-    const playing = rooms.filter((r) => Boolean(r.currentTrackTitle)).sort((a, b) => b.userCount - a.userCount)
-    if (playing.length > 0) return playing.slice(0, 6)
-    return [...rooms].sort((a, b) => b.userCount - a.userCount).slice(0, 6)
-  }, [rooms])
+  const featuredRooms = useMemo(() => selectFeaturedRooms(rooms), [rooms])
 
   const activeIndex = useMemo(() => {
     if (featuredRooms.length === 0) return 0

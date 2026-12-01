@@ -98,24 +98,25 @@ export const RoomCard = memo(function RoomCard({
 
   // Live playback clock for progress hairline, artist duration line, and lead lyric quote
   const duration = typeof room.currentTrackDuration === 'number' && room.currentTrackDuration > 0 ? room.currentTrackDuration : 0
-  const [livePlayTime, setLivePlayTime] = useState(() => room.currentPlayTime ?? 0)
-  const clockAnchorRef = useRef({ base: room.currentPlayTime ?? 0, at: Date.now() })
+  const clockRunning = hasTrack && Boolean(room.isPlaying) && !prefersReducedMotion
+  const clockSample = useMemo(
+    () => ({ roomId: room.id, title: room.currentTrackTitle, base: room.currentPlayTime ?? 0, clockRunning, duration }),
+    [room.id, room.currentTrackTitle, room.currentPlayTime, clockRunning, duration],
+  )
+  const [clockTick, setClockTick] = useState<{ sample: typeof clockSample; time: number } | null>(null)
+  const livePlayTime = clockTick?.sample === clockSample ? clockTick.time : clockSample.base
 
   useEffect(() => {
-    const base = room.currentPlayTime ?? 0
-    clockAnchorRef.current = { base, at: Date.now() }
-    setLivePlayTime(base)
-  }, [room.id, room.currentPlayTime, room.currentTrackTitle])
-
-  useEffect(() => {
-    if (!hasTrack || !room.isPlaying || prefersReducedMotion) return
+    if (!clockSample.clockRunning) return
+    const anchoredAt = Date.now()
     const timer = window.setInterval(() => {
-      const elapsed = (Date.now() - clockAnchorRef.current.at) / 1000
-      const next = clockAnchorRef.current.base + elapsed
-      setLivePlayTime(duration > 0 ? Math.min(next, duration) : next)
+      const elapsed = (Date.now() - anchoredAt) / 1000
+      const next = clockSample.base + elapsed
+      const time = clockSample.duration > 0 ? Math.min(next, clockSample.duration) : next
+      setClockTick({ sample: clockSample, time })
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [duration, hasTrack, prefersReducedMotion, room.isPlaying])
+  }, [clockSample])
 
   // Lead card reuses cached lobby lyrics to display the live active lyric line
   const lyricSource = room.currentTrackSource ?? null
