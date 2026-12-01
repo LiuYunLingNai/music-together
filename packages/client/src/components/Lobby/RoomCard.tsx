@@ -1,24 +1,31 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Disc3, Lock, LockOpen, Music, Pin, Users } from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { ArrowRight, Disc3, Lock, Pin, Users } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { RoomListItem } from '@music-together/shared'
+import { LobbyAvatarStack } from '@/components/Lobby/LobbyAvatarStack'
 import { OdometerNumber } from '@/components/ui/odometer-number'
 import { getDirectCoverUrl, getProxiedCoverUrl } from '@/lib/cover'
+import { fetchLobbyLyrics, findActiveLyricIndex, type LobbyLyricLine } from '@/lib/lobbyLyrics'
 import { cn } from '@/lib/utils'
+
+export type RoomCardTier = 'lead' | 'active' | 'idle'
 
 interface RoomCardProps {
   room: RoomListItem
   index: number
-  onClick: (room: RoomListItem) => void
+  tier: RoomCardTier
+  onClick: (room: RoomListItem, origin?: { x: number; y: number }) => void
+  featured?: boolean
 }
 
 interface RoomCoverImageProps {
   candidates: string[]
   title: string
+  size: number
   onLoadedUrl: (url: string | null) => void
 }
 
-function RoomCoverImage({ candidates, title, onLoadedUrl }: RoomCoverImageProps) {
+function RoomCoverImage({ candidates, title, size, onLoadedUrl }: RoomCoverImageProps) {
   const [candidateIndex, setCandidateIndex] = useState(0)
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
   const activeUrl = candidates[candidateIndex] ?? null
@@ -42,6 +49,8 @@ function RoomCoverImage({ candidates, title, onLoadedUrl }: RoomCoverImageProps)
       </div>
       <img
         src={activeUrl}
+        width={size}
+        height={size}
         alt={title}
         loading="lazy"
         decoding="async"
@@ -65,12 +74,71 @@ function RoomCoverImage({ candidates, title, onLoadedUrl }: RoomCoverImageProps)
   )
 }
 
-export const RoomCard = memo(function RoomCard({ room, index, onClick }: RoomCardProps) {
+function formatDurationClock(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds))
+  const mins = Math.floor(safe / 60)
+  const secs = safe % 60
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+}
+
+export const RoomCard = memo(function RoomCard({
+  room,
+  index,
+  tier,
+  onClick,
+  featured = false,
+}: RoomCardProps) {
   const prefersReducedMotion = Boolean(useReducedMotion())
   const hasTrack = Boolean(room.currentTrackTitle)
+  const isLead = tier === 'lead'
+  const isIdle = tier === 'idle'
   const [ambientCover, setAmbientCover] = useState<{ key: string; url: string } | null>(null)
   const [userPulse, setUserPulse] = useState(false)
   const prevUserCountRef = useRef(room.userCount)
+
+  // Live playback clock for progress hairline, artist duration line, and lead lyric quote
+  const duration = typeof room.currentTrackDuration === 'number' && room.currentTrackDuration > 0 ? room.currentTrackDuration : 0
+  const [livePlayTime, setLivePlayTime] = useState(() => room.currentPlayTime ?? 0)
+  const clockAnchorRef = useRef({ base: room.currentPlayTime ?? 0, at: Date.now() })
+
+  useEffect(() => {
+    const base = room.currentPlayTime ?? 0
+    clockAnchorRef.current = { base, at: Date.now() }
+    setLivePlayTime(base)
+  }, [room.id, room.currentPlayTime, room.currentTrackTitle])
+
+  useEffect(() => {
+    if (!hasTrack || !room.isPlaying || prefersReducedMotion) return
+    const timer = window.setInterval(() => {
+      const elapsed = (Date.now() - clockAnchorRef.current.at) / 1000
+      const next = clockAnchorRef.current.base + elapsed
+      setLivePlayTime(duration > 0 ? Math.min(next, duration) : next)
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [duration, hasTrack, prefersReducedMotion, room.isPlaying])
+
+  // Lead card reuses cached lobby lyrics to display the live active lyric line
+  const lyricSource = room.currentTrackSource ?? null
+  const lyricId = room.currentTrackLyricId ?? null
+  const lyricKey = isLead && hasTrack && lyricSource && lyricId ? `${lyricSource}:${lyricId}` : ''
+  const [leadLyrics, setLeadLyrics] = useState<{ key: string; lines: LobbyLyricLine[] }>({ key: '', lines: [] })
+
+  useEffect(() => {
+    if (!lyricKey || !lyricSource || !lyricId || lyricSource === 'bilibili') return
+    const controller = new AbortController()
+    void fetchLobbyLyrics(lyricSource, lyricId, controller.signal).then((lines) => {
+      if (!controller.signal.aborted) {
+        setLeadLyrics({ key: lyricKey, lines })
+      }
+    })
+    return () => controller.abort()
+  }, [lyricId, lyricKey, lyricSource])
+
+  const activeLeadLyric = useMemo(() => {
+    if (!isLead || leadLyrics.key !== lyricKey || leadLyrics.lines.length === 0) return null
+    const idx = findActiveLyricIndex(leadLyrics.lines, livePlayTime)
+    return leadLyrics.lines[idx]?.text ?? null
+  }, [isLead, leadLyrics.key, leadLyrics.lines, livePlayTime, lyricKey])
 
   const coverCandidates = useMemo(() => {
     const rawCover = room.currentTrackCover?.trim()
@@ -102,9 +170,29 @@ export const RoomCard = memo(function RoomCard({ room, index, onClick }: RoomCar
     }
   }, [room.userCount, prefersReducedMotion])
 
-  const trackLineText = room.currentTrackTitle
-    ? `${room.currentTrackTitle}${room.currentTrackArtist ? ` - ${room.currentTrackArtist}` : ''}`
-    : '空闲中 · 等待点歌'
+  const handleCardClick = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>) => {
+      const rect = event.currentTarget.getBoundingClientRect()
+      const x = event.clientX > 0 ? event.clientX : rect.left + rect.width / 2
+      const y = event.clientY > 0 ? event.clientY : rect.top + rect.height / 2
+      onClick(room, { x, y })
+    },
+    [onClick, room],
+  )
+
+  const songTitle = hasTrack ? room.currentTrackTitle! : '等待点歌'
+  const artistMeta = useMemo(() => {
+    if (!hasTrack) return '进去点第一首歌'
+    const artist = room.currentTrackArtist?.trim() || '同步播放中'
+    if (duration > 0) {
+      return `${artist} · ${formatDurationClock(livePlayTime)} / ${formatDurationClock(duration)}`
+    }
+    return artist
+  }, [duration, hasTrack, livePlayTime, room.currentTrackArtist])
+
+  const progressPct = duration > 0 ? Math.max(0, Math.min(100, (livePlayTime / duration) * 100)) : 0
+  const coverSize = isLead ? 84 : isIdle ? 40 : 54
+  const hasAvatars = Boolean(room.memberPreviews && room.memberPreviews.length > 0)
 
   return (
     <motion.div
@@ -118,17 +206,24 @@ export const RoomCard = memo(function RoomCard({ room, index, onClick }: RoomCar
         ease: [0.22, 1, 0.36, 1],
         layout: { type: 'spring', stiffness: 360, damping: 32 },
       }}
-      className="mt-room-card-perspective"
+      className={cn(
+        'mt-room-card-perspective',
+        isLead && 'hs-room-card-wrap--lead',
+        isIdle && 'hs-room-card-wrap--idle',
+      )}
     >
       <button
         type="button"
-        onClick={() => onClick(room)}
+        onClick={handleCardClick}
+        data-tier={tier}
+        data-featured={featured ? 'true' : undefined}
         className={cn(
-          'mt-card mt-room-card group relative flex w-full min-h-[126px] flex-col justify-between overflow-hidden rounded-2xl p-4 text-left sm:p-5',
+          'mt-card mt-room-card hs-room-card group relative flex h-full w-full justify-between overflow-hidden rounded-2xl p-4 text-left sm:p-5',
+          isIdle ? 'flex-col gap-3 sm:flex-row sm:items-center sm:gap-4' : 'flex-col',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         )}
       >
-        {/* Ambient cover color bleed (desktop only, reuses the cached cover URL) */}
+        {/* Ambient cover color bleed */}
         {hasTrack && ambientCoverUrl && (
           <>
             <div
@@ -140,7 +235,7 @@ export const RoomCard = memo(function RoomCard({ room, index, onClick }: RoomCar
           </>
         )}
 
-        {/* Flowing audio wave ribbon for active rooms */}
+        {/* Original glowing audio wave ribbon preserved for active rooms */}
         {hasTrack && (
           <svg
             aria-hidden="true"
@@ -164,112 +259,175 @@ export const RoomCard = memo(function RoomCard({ room, index, onClick }: RoomCar
         <div aria-hidden="true" className="mt-room-card__glare" />
         <div aria-hidden="true" className="mt-room-card__border-glow" />
 
-        {/* Top content: Vinyl peek artwork + Room info */}
-        <div className="relative z-10 flex w-full items-start">
-          <div className="mt-vinyl-stage" data-has-track={hasTrack ? 'true' : 'false'}>
+        {/* Top content: Tier-scaled Vinyl artwork + Preview-synced room hierarchy */}
+        <div className={cn('relative z-10 flex items-center', isIdle ? 'min-w-0 flex-1 gap-3' : isLead ? 'w-full gap-4 sm:gap-5' : 'w-full gap-3.5')}>
+          <div
+            className={cn(
+              'mt-vinyl-stage shrink-0',
+              isLead && '!h-[84px] !w-[96px]',
+              isIdle && '!h-[40px] !w-[40px]',
+              !isLead && !isIdle && '!h-[54px] !w-[62px]',
+            )}
+            data-has-track={hasTrack ? 'true' : 'false'}
+          >
             {hasTrack && (
-              <div aria-hidden="true" className="mt-vinyl-disc">
+              <div
+                aria-hidden="true"
+                className={cn(
+                  'mt-vinyl-disc',
+                  isLead && '!h-[76px] !w-[76px] !left-[24px] !top-[4px]',
+                  !isLead && !isIdle && '!h-[46px] !w-[46px] !left-[15px] !top-[4px]',
+                )}
+              >
                 <div className="mt-vinyl-disc__spin" />
               </div>
             )}
-            <div className="mt-vinyl-sleeve">
-              {hasTrack && coverKey ? (
-                <RoomCoverImage
-                  key={coverKey}
-                  candidates={coverCandidates}
-                  title={room.currentTrackTitle ?? room.name}
-                  onLoadedUrl={handleCoverLoaded}
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-secondary/45">
-                  <Disc3
-                    className={cn(
-                      'h-5 w-5',
-                      hasTrack ? 'text-primary/70' : 'text-muted-foreground/35',
-                    )}
-                    aria-hidden="true"
-                  />
-                </div>
+            <div
+              className={cn(
+                'mt-vinyl-sleeve',
+                isLead && '!h-[84px] !w-[84px] !rounded-2xl',
+                isIdle && '!h-[40px] !w-[40px] !rounded-[9px]',
+                !isLead && !isIdle && '!h-[54px] !w-[54px] !rounded-[11px]',
               )}
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={hasTrack && coverKey ? coverKey : `idle:${hasTrack ? 'track' : 'empty'}`}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0.12 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="h-full w-full"
+                >
+                  {hasTrack && coverKey ? (
+                    <RoomCoverImage
+                      candidates={coverCandidates}
+                      title={room.currentTrackTitle ?? room.name}
+                      size={coverSize}
+                      onLoadedUrl={handleCoverLoaded}
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-secondary/45">
+                      <Disc3
+                        className={cn('h-5 w-5', hasTrack ? 'text-primary/70' : 'text-muted-foreground/35')}
+                        aria-hidden="true"
+                      />
+                    </div>
+                  )}
+                </motion.div>
+              </AnimatePresence>
             </div>
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="truncate text-[15px] font-semibold tracking-tight text-foreground">{room.name}</h3>
-              <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
-                {room.permanent && <Pin className="h-3.5 w-3.5 text-primary/75" aria-label="永久房间" />}
-                {hasTrack && (
-                  <div className="flex h-3 items-end gap-0.5" aria-hidden="true">
-                    {[0, 1, 2].map((i) => (
-                      <motion.div
-                        key={i}
-                        className="h-3 w-0.5 origin-bottom rounded-full bg-primary/65"
-                        animate={prefersReducedMotion ? { scaleY: 0.66 } : { scaleY: [0.33, 1, 0.5, 0.85, 0.33] }}
-                        transition={
-                          prefersReducedMotion
-                            ? undefined
-                            : {
-                                duration: 1.15,
-                                repeat: Infinity,
-                                delay: i * 0.16,
-                                ease: 'easeInOut',
-                              }
-                        }
-                      />
-                    ))}
-                  </div>
-                )}
-                {room.hasPassword ? (
-                  <Lock className="h-3.5 w-3.5 text-muted-foreground/70" aria-label="密码保护" />
-                ) : (
-                  <LockOpen className="h-3.5 w-3.5 text-muted-foreground/40" aria-hidden="true" />
-                )}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                {isLead && <span className="hs-lead-badge shrink-0">热门同听</span>}
+                <h3 className="hs-card-title truncate text-foreground">{room.name}</h3>
+              </div>
+              <div className="hs-rc-badges">
+                {room.permanent && <Pin className="hs-rc-pin h-3.5 w-3.5" aria-label="永久房间" />}
+                {room.hasPassword && <Lock className="h-3.5 w-3.5 opacity-75" aria-label="密码保护" />}
               </div>
             </div>
 
-            {/* Track title / artist crossfade */}
-            <div className="relative mt-1 h-[18px] overflow-hidden">
+            {/* Track title with inline 4-bar equalizer */}
+            <div className={cn('relative overflow-hidden', isLead ? 'mt-1.5 h-[22px]' : 'mt-1 h-[19px]')}>
               <AnimatePresence mode="popLayout" initial={false}>
-                <motion.p
-                  key={trackLineText}
+                <motion.div
+                  key={songTitle}
                   initial={prefersReducedMotion ? false : { opacity: 0, y: 7 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                  transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-                  className={cn(
-                    'flex items-center gap-1.5 truncate text-xs leading-[18px]',
-                    hasTrack ? 'text-muted-foreground' : 'text-muted-foreground/55',
-                  )}
+                  transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                  className="hs-rc-track-line"
                 >
-                  {hasTrack && <Music className="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />}
-                  <span className="truncate">{trackLineText}</span>
-                </motion.p>
+                  {hasTrack && (
+                    <span
+                      className="hs-rc-eq"
+                      data-paused={String(room.isPlaying === false || prefersReducedMotion)}
+                      aria-hidden="true"
+                    >
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  )}
+                  <span className="hs-rc-song" data-idle={String(!hasTrack)}>
+                    {songTitle}
+                  </span>
+                </motion.div>
               </AnimatePresence>
             </div>
+
+            {/* Artist + live playback clock (hidden on slim idle bar) */}
+            {!isIdle && <p className="hs-rc-artist">{artistMeta}</p>}
           </div>
         </div>
 
-        {/* Bottom row: Online count odometer + Hover enter swap */}
-        <div className="relative z-10 mt-3.5 flex w-full items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5',
-              userPulse && 'mt-user-pill--pulse',
-            )}
-          >
-            <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <OdometerNumber value={room.userCount} reducedMotion={prefersReducedMotion} />
-          </span>
-
-          <div className="mt-room-card__swap font-mono text-xs">
-            <span className="mt-room-card__swap-idle text-muted-foreground/55">{room.id}</span>
-            <span className="mt-room-card__swap-active font-sans text-xs font-medium" aria-hidden="true">
-              {room.hasPassword ? '验证进入' : '进入房间'}
-              <ArrowRight className="mt-room-card__swap-arrow h-3.5 w-3.5" />
+        {/* Lead spotlight quote strip: live active lyric + up-next preview */}
+        {isLead && hasTrack && (
+          <div className="hs-lead-quote relative z-10 mt-4">
+            <strong className="truncate font-semibold text-white">
+              {activeLeadLyric
+                ? `♪ ${activeLeadLyric}`
+                : room.permanent
+                  ? '♪ 永久听歌房 · 离线成员常驻'
+                  : '♪ 服务端权威时间线实时同步中'}
+            </strong>
+            <span className="shrink-0 text-[11.5px] tabular-nums text-[var(--hs-fg-muted)]">
+              {room.nextTrackTitle
+                ? `下一首：${room.nextTrackTitle}`
+                : room.isPlaying === false
+                  ? '待机中'
+                  : '同步播放中'}
             </span>
           </div>
+        )}
+
+        {/* Footer: stacked avatars + listener count + room code + enter cue */}
+        <div
+          className={cn(
+            'hs-rc-foot relative z-10',
+            isLead
+              ? 'mt-4 w-full border-t border-white/10 pt-3'
+              : isIdle
+                ? 'w-full shrink-0 border-t border-white/[0.07] pt-2.5 sm:w-auto sm:gap-4 sm:border-t-0 sm:pt-0'
+                : 'mt-3 w-full border-t border-white/[0.07] pt-2.5',
+          )}
+        >
+          <div className="hs-rc-meta-left">
+            {hasAvatars ? (
+              <LobbyAvatarStack members={room.memberPreviews} />
+            ) : (
+              <Users className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+            )}
+            <span className={cn('hs-rc-users', userPulse && 'mt-user-pill--pulse')}>
+              <OdometerNumber value={room.userCount} reducedMotion={prefersReducedMotion} /> 人同听
+            </span>
+            <span className="hs-rc-code font-mono">#{room.id}</span>
+          </div>
+
+          {isLead ? (
+            <span className="hs-enter-btn !min-h-[32px] !px-3.5 !text-xs">
+              <span>{room.hasPassword ? '验证进入' : '进入同听'}</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          ) : (
+            <span className="hs-rc-enter">
+              <span>{room.hasPassword ? '验证进入' : '进入同听'}</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          )}
         </div>
+
+        {/* Bottom 2px glowing accent playback progress hairline */}
+        {hasTrack && duration > 0 && (
+          <span className="hs-rc-progress" aria-hidden="true">
+            <i style={{ width: `${progressPct.toFixed(1)}%` }} />
+          </span>
+        )}
       </button>
     </motion.div>
   )

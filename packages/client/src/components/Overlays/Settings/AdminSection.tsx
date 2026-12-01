@@ -8,9 +8,44 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useSocketEvent } from '@/hooks/useSocketEvent'
 import { requestJson } from '@/lib/identityAuth'
 import { useAccountStore } from '@/stores/accountStore'
+import { useGlobalBackgroundStore } from '@/stores/globalBackgroundStore'
 import { SERVER_URL } from '@/lib/config'
-import { EVENTS, type AudioProxyPolicy, type BackupSettings, type ColorPreset, type GlobalBackgroundSettings } from '@music-together/shared'
-import { Archive, DoorClosed, ImagePlus, Link2, Loader2, Network, RefreshCw, Trash2, Upload, Users, X } from 'lucide-react'
+import {
+  DEFAULT_HOME_STUDIO_SETTINGS,
+  EVENTS,
+  HOME_FRAME_OPTIONS,
+  HOME_MOTIF_OPTIONS,
+  HOME_STYLE_OPTIONS,
+  HOME_TYPE_FX_OPTIONS,
+  HOME_WALLPAPER_FIT_OPTIONS,
+  type AudioProxyPolicy,
+  type BackgroundLibraryItem,
+  type BackgroundLibraryResponse,
+  type BackupSettings,
+  type ColorPreset,
+  type GlobalBackgroundSettings,
+  type HomeFramePreset,
+  type HomeMusicMotif,
+  type HomeStylePreset,
+  type HomeTypeFxMode,
+  type HomeWallpaperFitMode,
+} from '@music-together/shared'
+import {
+  Archive,
+  Check,
+  DoorClosed,
+  FolderUp,
+  ImagePlus,
+  Link2,
+  Loader2,
+  Network,
+  RefreshCw,
+  Shuffle,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { SettingRow } from './SettingRow'
@@ -57,6 +92,7 @@ export function AdminSection() {
     backgroundBrightness: 60,
     autoTint: false,
     coverAutoTint: false,
+    ...DEFAULT_HOME_STUDIO_SETTINGS,
   })
   const [passwords, setPasswords] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
@@ -65,22 +101,45 @@ export function AdminSection() {
   const [updatingBackupSettings, setUpdatingBackupSettings] = useState(false)
   const [updatingBackground, setUpdatingBackground] = useState(false)
   const [backgroundUrlInput, setBackgroundUrlInput] = useState('')
+  const [backgroundLibrary, setBackgroundLibrary] = useState<BackgroundLibraryItem[]>([])
+  const [localDirHint, setLocalDirHint] = useState('backgrounds/')
+  const [libraryLoading, setLibraryLoading] = useState(false)
+  const [folderImportProgress, setFolderImportProgress] = useState<{ current: number; total: number } | null>(null)
+
+  const refreshBackgroundLibrary = useCallback(async (silent = false) => {
+    setLibraryLoading(true)
+    try {
+      const lib = await requestJson<BackgroundLibraryResponse>('/api/admin/background/library')
+      setBackgroundLibrary(lib.items)
+      setLocalDirHint(lib.localDirHint)
+      if (!silent) toast.success(`壁纸库已刷新（共 ${lib.items.length} 张）`)
+    } catch (error) {
+      if (!silent) toast.error(error instanceof Error ? error.message : '加载壁纸库失败')
+    } finally {
+      setLibraryLoading(false)
+    }
+  }, [])
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [userData, roomData, proxyPolicy, background, backups] = await Promise.all([
+      const [userData, roomData, proxyPolicy, background, backups, library] = await Promise.all([
         requestJson<{ users: AdminUser[] }>('/api/admin/users'),
         requestJson<{ rooms: AdminRoom[] }>('/api/admin/rooms'),
         requestJson<AudioProxyPolicy>('/api/admin/audio-proxy-policy'),
         requestJson<GlobalBackgroundSettings>('/api/admin/background'),
         requestJson<BackupSettings>('/api/admin/backup-settings'),
+        requestJson<BackgroundLibraryResponse>('/api/admin/background/library').catch(() => null),
       ])
       setUsers(userData.users)
       setRooms(roomData.rooms)
       setAudioProxyPolicy(proxyPolicy)
       setGlobalBackground(background)
       setBackupSettings(backups)
+      if (library) {
+        setBackgroundLibrary(library.items)
+        setLocalDirHint(library.localDirHint)
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '管理员数据加载失败')
     } finally {
@@ -127,6 +186,11 @@ export function AdminSection() {
     }
   }
 
+  const syncGlobalBackground = useCallback((next: GlobalBackgroundSettings) => {
+    setGlobalBackground(next)
+    useGlobalBackgroundStore.getState().applySettings(next)
+  }, [])
+
   const uploadBackground = async (file?: File) => {
     if (!file) return
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
@@ -150,10 +214,123 @@ export function AdminSection() {
         method: 'POST',
         body: JSON.stringify({ image }),
       })
-      setGlobalBackground(settings)
+      syncGlobalBackground(settings)
       toast.success('全局背景已更新')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '背景上传失败')
+    } finally {
+      setUpdatingBackground(false)
+    }
+  }
+
+  const importBackgroundFolder = async (fileList: FileList | null) => {
+    const rawFiles = Array.from(fileList ?? [])
+    if (rawFiles.length === 0) return
+
+    const imageExtRe = /\.(png|jpe?g|webp)$/i
+    const validFiles = rawFiles.filter(
+      (file) =>
+        (['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || imageExtRe.test(file.name)) &&
+        file.size > 0 &&
+        file.size <= 6 * 1024 * 1024,
+    )
+    const skippedCount = rawFiles.length - validFiles.length
+    if (validFiles.length === 0) {
+      toast.error('所选文件夹中没有可导入的图片（仅支持 ≤ 6MB 的 PNG / JPEG / WebP）')
+      return
+    }
+
+    setUpdatingBackground(true)
+    setFolderImportProgress({ current: 0, total: validFiles.length })
+    let importedCount = 0
+    let failedCount = 0
+    let firstImported: BackgroundLibraryItem | null = null
+
+    try {
+      for (let i = 0; i < validFiles.length; i += 1) {
+        const file = validFiles[i]!
+        setFolderImportProgress({ current: i + 1, total: validFiles.length })
+        try {
+          const image = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result))
+            reader.onerror = () => reject(new Error('读取图片失败'))
+            reader.readAsDataURL(file)
+          })
+          const item = await requestJson<BackgroundLibraryItem>('/api/admin/background/library', {
+            method: 'POST',
+            body: JSON.stringify({ image, name: file.name }),
+          })
+          if (!firstImported) firstImported = item
+          importedCount += 1
+        } catch {
+          failedCount += 1
+        }
+      }
+
+      const lib = await requestJson<BackgroundLibraryResponse>('/api/admin/background/library').catch(() => null)
+      if (lib) {
+        setBackgroundLibrary(lib.items)
+        setLocalDirHint(lib.localDirHint)
+      }
+
+      if (firstImported && !globalBackground.backgroundUrl) {
+        const applied = await requestJson<GlobalBackgroundSettings>('/api/admin/background/library/select', {
+          method: 'POST',
+          body: JSON.stringify({ id: firstImported.id }),
+        }).catch(() => null)
+        if (applied) syncGlobalBackground(applied)
+      }
+
+      const skipNote = skippedCount + failedCount > 0 ? `，跳过 ${skippedCount + failedCount} 个` : ''
+      if (importedCount > 0) {
+        toast.success(`已导入 ${importedCount} 张壁纸到壁纸库${skipNote}`)
+      } else {
+        toast.error('批量导入失败，请检查图片格式与大小')
+      }
+    } finally {
+      setUpdatingBackground(false)
+      setFolderImportProgress(null)
+    }
+  }
+
+  const selectLibraryItem = async (item: BackgroundLibraryItem) => {
+    setUpdatingBackground(true)
+    try {
+      const settings = await requestJson<GlobalBackgroundSettings>('/api/admin/background/library/select', {
+        method: 'POST',
+        body: JSON.stringify({ id: item.id }),
+      })
+      syncGlobalBackground(settings)
+      toast.success(`已切换壁纸：${item.name}`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '壁纸切换失败')
+    } finally {
+      setUpdatingBackground(false)
+    }
+  }
+
+  const randomLibraryItem = async () => {
+    if (backgroundLibrary.length === 0) return
+    const activeBase = globalBackground.backgroundUrl?.split('?')[0] ?? ''
+    const pool = backgroundLibrary.filter((item) => item.url.split('?')[0] !== activeBase)
+    const list = pool.length > 0 ? pool : backgroundLibrary
+    const target = list[Math.floor(Math.random() * list.length)]
+    if (target) await selectLibraryItem(target)
+  }
+
+  const deleteLibraryItem = async (item: BackgroundLibraryItem) => {
+    setUpdatingBackground(true)
+    try {
+      const result = await requestJson<{ deletedId: string; settings: GlobalBackgroundSettings }>(
+        `/api/admin/background/library/${encodeURIComponent(item.id)}`,
+        { method: 'DELETE' },
+      )
+      syncGlobalBackground(result.settings)
+      setBackgroundLibrary((prev) => prev.filter((x) => x.id !== item.id))
+      toast.success(`已删除壁纸：${item.name}`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '壁纸删除失败')
     } finally {
       setUpdatingBackground(false)
     }
@@ -164,7 +341,7 @@ export function AdminSection() {
     setUpdatingBackground(true)
     try {
       const settings = await requestJson<GlobalBackgroundSettings>('/api/admin/background', { method: 'DELETE' })
-      setGlobalBackground(settings)
+      syncGlobalBackground(settings)
       toast.success('全局背景已移除')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '背景移除失败')
@@ -180,7 +357,7 @@ export function AdminSection() {
         method: 'PATCH',
         body: JSON.stringify({ glassOverlay }),
       })
-      setGlobalBackground(settings)
+      syncGlobalBackground(settings)
       toast.success(glassOverlay ? '毛玻璃遮罩已开启' : '毛玻璃遮罩已关闭')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '毛玻璃设置更新失败')
@@ -196,7 +373,7 @@ export function AdminSection() {
         method: 'PATCH',
         body: JSON.stringify({ colorPreset }),
       })
-      setGlobalBackground(settings)
+      syncGlobalBackground(settings)
       toast.success('全局配色已更新')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '全局配色更新失败')
@@ -212,7 +389,7 @@ export function AdminSection() {
         method: 'PATCH',
         body: JSON.stringify({ backgroundBrightness }),
       })
-      setGlobalBackground(settings)
+      syncGlobalBackground(settings)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '背景亮度更新失败')
     } finally {
@@ -227,7 +404,7 @@ export function AdminSection() {
         method: 'PATCH',
         body: JSON.stringify({ autoTint }),
       })
-      setGlobalBackground(settings)
+      syncGlobalBackground(settings)
       toast.success(autoTint ? '自动适配背景色调已开启' : '自动适配背景色调已关闭')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '自动色调设置更新失败')
@@ -243,10 +420,36 @@ export function AdminSection() {
         method: 'PATCH',
         body: JSON.stringify({ coverAutoTint }),
       })
-      setGlobalBackground(settings)
+      syncGlobalBackground(settings)
       toast.success(coverAutoTint ? '跟随歌曲封面色调已开启' : '跟随歌曲封面色调已关闭')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '封面色调设置更新失败')
+    } finally {
+      setUpdatingBackground(false)
+    }
+  }
+
+  const patchHomeStudio = async (
+    patch: Partial<
+      Pick<
+        GlobalBackgroundSettings,
+        'glassOverlay' | 'homeStyle' | 'homeMotif' | 'homeFrame' | 'homeWallpaperFit' | 'homeTypeFx' | 'homeFocalX' | 'homeFocalY'
+      >
+    >,
+    successMessage?: string,
+  ) => {
+    setUpdatingBackground(true)
+    try {
+      const settings = await requestJson<GlobalBackgroundSettings>('/api/admin/background', {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      })
+      syncGlobalBackground(settings)
+      if (successMessage) {
+        toast.success(successMessage)
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '首页视觉配置更新失败')
     } finally {
       setUpdatingBackground(false)
     }
@@ -269,7 +472,7 @@ export function AdminSection() {
         method: 'POST',
         body: JSON.stringify({ imageUrl }),
       })
-      setGlobalBackground(settings)
+      syncGlobalBackground(settings)
       setBackgroundUrlInput('')
       toast.success('全局背景已从 URL 更新')
     } catch (error) {
@@ -480,9 +683,10 @@ export function AdminSection() {
                 )}
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                所有首页和房间页使用同一张背景图。上传后会压缩为 WebP 并保存到服务器数据目录。
+                所有首页和房间页使用同一张背景图。支持上传单张或批量导入本地文件夹（自动压缩为 WebP），也可直接将图片放入服务端数据目录的{' '}
+                <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{localDirHint}</code> 后点击刷新。
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <label>
                   <input
                     type="file"
@@ -496,12 +700,38 @@ export function AdminSection() {
                   />
                   <Button asChild type="button" size="sm" disabled={updatingBackground}>
                     <span>
-                      {updatingBackground ? (
+                      {updatingBackground && !folderImportProgress ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
                         <Upload className="h-4 w-4" />
                       )}
-                      上传背景
+                      上传单张
+                    </span>
+                  </Button>
+                </label>
+                <label>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/webp"
+                    className="sr-only"
+                    disabled={updatingBackground}
+                    onChange={(event) => {
+                      void importBackgroundFolder(event.currentTarget.files)
+                      event.currentTarget.value = ''
+                    }}
+                    {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+                  />
+                  <Button asChild type="button" variant="outline" size="sm" disabled={updatingBackground}>
+                    <span>
+                      {folderImportProgress ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <FolderUp className="h-4 w-4" />
+                      )}
+                      {folderImportProgress
+                        ? `导入中 ${folderImportProgress.current}/${folderImportProgress.total}`
+                        : '导入本地文件夹'}
                     </span>
                   </Button>
                 </label>
@@ -516,6 +746,99 @@ export function AdminSection() {
                     <X className="h-4 w-4" />
                     移除
                   </Button>
+                )}
+              </div>
+
+              <div className="space-y-2.5 rounded-md border p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">本地壁纸库 ({backgroundLibrary.length})</p>
+                    <p className="text-xs text-muted-foreground">点击缩略图一键切换全站背景</p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {backgroundLibrary.length >= 2 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs"
+                        disabled={updatingBackground}
+                        onClick={() => void randomLibraryItem()}
+                      >
+                        <Shuffle className="h-3.5 w-3.5" />
+                        随机切换
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      disabled={libraryLoading}
+                      onClick={() => void refreshBackgroundLibrary(false)}
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${libraryLoading ? 'animate-spin' : ''}`} />
+                      刷新
+                    </Button>
+                  </div>
+                </div>
+
+                {backgroundLibrary.length === 0 ? (
+                  <p className="rounded border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+                    暂无壁纸，可点击上方「导入本地文件夹」批量导入。
+                  </p>
+                ) : (
+                  <div className="grid max-h-60 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
+                    {backgroundLibrary.map((item) => {
+                      const itemPreviewUrl = item.url.startsWith('/') ? `${SERVER_URL}${item.url}` : item.url
+                      const isActive = (globalBackground.backgroundUrl?.split('?')[0] ?? '') === (item.url.split('?')[0] ?? '')
+                      return (
+                        <div
+                          key={item.id}
+                          className={`group relative overflow-hidden rounded-lg border transition-colors ${
+                            isActive ? 'border-primary ring-1 ring-primary/40' : 'border-border hover:border-primary/40'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            disabled={updatingBackground}
+                            onClick={() => void selectLibraryItem(item)}
+                            className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            title={`设为当前背景：${item.name}`}
+                          >
+                            <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted/40">
+                              <img
+                                src={itemPreviewUrl}
+                                alt={item.name}
+                                loading="lazy"
+                                className="h-full w-full object-cover"
+                              />
+                              {isActive && (
+                                <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground">
+                                  <Check className="h-2.5 w-2.5" />
+                                  使用中
+                                </span>
+                              )}
+                              <span className="absolute bottom-1 left-1 rounded bg-black/65 px-1 py-0.5 text-[9px] text-white/90">
+                                {item.source === 'folder' ? '本地目录' : '已导入'}
+                              </span>
+                            </div>
+                            <div className="truncate px-2 py-1 text-[10.5px] text-muted-foreground">{item.name}</div>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={updatingBackground}
+                            onClick={() => void deleteLibraryItem(item)}
+                            aria-label={`删除壁纸 ${item.name}`}
+                            title="从壁纸库移除"
+                            className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded bg-black/65 text-white/85 opacity-0 transition-opacity hover:bg-destructive hover:text-destructive-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
                 )}
               </div>
               <div className="flex items-center justify-between gap-3 rounded-md border p-2">
@@ -605,6 +928,179 @@ export function AdminSection() {
                   <p className="text-xs text-muted-foreground">根据当前播放歌曲封面实时更新全局主题色；开启后会关闭背景图自动适配。</p>
                 </div>
               </div>
+              <div className="space-y-3 rounded-md border p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">首页视觉组合</p>
+                    <p className="text-xs text-muted-foreground">配置首页风格、音乐表达、画框与全比例壁纸焦点</p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    disabled={updatingBackground}
+                    onClick={() => void patchHomeStudio({ ...DEFAULT_HOME_STUDIO_SETTINGS }, '已恢复默认首页视觉组合')}
+                  >
+                    重置默认
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">视觉风格 (S1~S5)</span>
+                    <Select
+                      value={globalBackground.homeStyle ?? DEFAULT_HOME_STUDIO_SETTINGS.homeStyle}
+                      disabled={updatingBackground}
+                      onValueChange={(value) => void patchHomeStudio({ homeStyle: value as HomeStylePreset }, '首页视觉风格已更新')}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {HOME_STYLE_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">音乐表达 (T1~T8)</span>
+                    <Select
+                      value={globalBackground.homeMotif ?? DEFAULT_HOME_STUDIO_SETTINGS.homeMotif}
+                      disabled={updatingBackground}
+                      onValueChange={(value) => void patchHomeStudio({ homeMotif: value as HomeMusicMotif }, '首页音乐表达已更新')}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {HOME_MOTIF_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">画框融景 (F1~F10)</span>
+                    <Select
+                      value={globalBackground.homeFrame ?? DEFAULT_HOME_STUDIO_SETTINGS.homeFrame}
+                      disabled={updatingBackground}
+                      onValueChange={(value) => void patchHomeStudio({ homeFrame: value as HomeFramePreset }, '首页画框构图已更新')}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {HOME_FRAME_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-xs text-muted-foreground">壁纸适配策略</span>
+                    <Select
+                      value={globalBackground.homeWallpaperFit ?? DEFAULT_HOME_STUDIO_SETTINGS.homeWallpaperFit}
+                      disabled={updatingBackground}
+                      onValueChange={(value) =>
+                        void patchHomeStudio({ homeWallpaperFit: value as HomeWallpaperFitMode }, '壁纸适配模式已更新')
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {HOME_WALLPAPER_FIT_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <span className="text-xs text-muted-foreground">壁纸取色字体效果</span>
+                    <Select
+                      value={globalBackground.homeTypeFx ?? DEFAULT_HOME_STUDIO_SETTINGS.homeTypeFx}
+                      disabled={updatingBackground}
+                      onValueChange={(value) =>
+                        void patchHomeStudio({ homeTypeFx: value as HomeTypeFxMode }, '字体取色效果已更新')
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {HOME_TYPE_FX_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label} · {option.description}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>横向焦点 X</span>
+                      <span className="tabular-nums">{globalBackground.homeFocalX ?? DEFAULT_HOME_STUDIO_SETTINGS.homeFocalX}%</span>
+                    </div>
+                    <Slider
+                      value={[globalBackground.homeFocalX ?? DEFAULT_HOME_STUDIO_SETTINGS.homeFocalX]}
+                      min={0}
+                      max={100}
+                      step={1}
+                      disabled={updatingBackground}
+                      onValueChange={([value]) => {
+                        if (typeof value === 'number') {
+                          setGlobalBackground((current) => ({ ...current, homeFocalX: value }))
+                        }
+                      }}
+                      onValueCommit={([value]) => {
+                        if (typeof value === 'number') void patchHomeStudio({ homeFocalX: value })
+                      }}
+                      aria-label="壁纸横向焦点"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>纵向焦点 Y</span>
+                      <span className="tabular-nums">{globalBackground.homeFocalY ?? DEFAULT_HOME_STUDIO_SETTINGS.homeFocalY}%</span>
+                    </div>
+                    <Slider
+                      value={[globalBackground.homeFocalY ?? DEFAULT_HOME_STUDIO_SETTINGS.homeFocalY]}
+                      min={0}
+                      max={100}
+                      step={1}
+                      disabled={updatingBackground}
+                      onValueChange={([value]) => {
+                        if (typeof value === 'number') {
+                          setGlobalBackground((current) => ({ ...current, homeFocalY: value }))
+                        }
+                      }}
+                      onValueCommit={([value]) => {
+                        if (typeof value === 'number') void patchHomeStudio({ homeFocalY: value })
+                      }}
+                      aria-label="壁纸纵向焦点"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   value={backgroundUrlInput}

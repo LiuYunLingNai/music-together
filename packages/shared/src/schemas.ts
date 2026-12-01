@@ -1,7 +1,15 @@
 import * as z from 'zod/v4'
 import { CROSSFADE_MAX_SEC, CROSSFADE_MIN_SEC } from './automix/crossfadePlanner.js'
 import { LIMITS } from './constants.js'
-import { NETEASE_ROAMING_MODES, ROOM_REACTION_TYPES } from './types.js'
+import {
+  HOME_FRAME_PRESETS,
+  HOME_MUSIC_MOTIFS,
+  HOME_STYLE_PRESETS,
+  HOME_TYPE_FX_MODES,
+  HOME_WALLPAPER_FIT_MODES,
+  NETEASE_ROAMING_MODES,
+  ROOM_REACTION_TYPES,
+} from './types.js'
 
 // ---------------------------------------------------------------------------
 // Room
@@ -582,4 +590,56 @@ export const voteStartSchema = z.discriminatedUnion('action', [
 
 export const voteCastSchema = z.object({
   approve: z.boolean(),
+})
+
+// ---------------------------------------------------------------------------
+// Global background & homepage studio settings (Admin)
+// ---------------------------------------------------------------------------
+
+export const colorPresetSchema = z.enum(['gold', 'ocean', 'rose', 'violet', 'sunset', 'mint', 'mono'])
+export const homeStylePresetSchema = z.enum(HOME_STYLE_PRESETS)
+export const homeMusicMotifSchema = z.enum(HOME_MUSIC_MOTIFS)
+export const homeFramePresetSchema = z.enum(HOME_FRAME_PRESETS)
+export const homeWallpaperFitModeSchema = z.enum(HOME_WALLPAPER_FIT_MODES)
+export const homeTypeFxModeSchema = z.enum(HOME_TYPE_FX_MODES)
+
+export const globalBackgroundPatchSchema = z
+  .object({
+    glassOverlay: z.boolean().optional(),
+    colorPreset: colorPresetSchema.optional(),
+    backgroundBrightness: z.number().int().min(20).max(100).optional(),
+    autoTint: z.boolean().optional(),
+    coverAutoTint: z.boolean().optional(),
+    homeStyle: homeStylePresetSchema.optional(),
+    homeMotif: homeMusicMotifSchema.optional(),
+    homeFrame: homeFramePresetSchema.optional(),
+    homeWallpaperFit: homeWallpaperFitModeSchema.optional(),
+    homeTypeFx: homeTypeFxModeSchema.optional(),
+    homeFocalX: z.number().int().min(0).max(100).optional(),
+    homeFocalY: z.number().int().min(0).max(100).optional(),
+  })
+  .refine(
+    (value) =>
+      value.glassOverlay !== undefined ||
+      value.colorPreset !== undefined ||
+      value.backgroundBrightness !== undefined ||
+      value.autoTint !== undefined ||
+      value.coverAutoTint !== undefined ||
+      value.homeStyle !== undefined ||
+      value.homeMotif !== undefined ||
+      value.homeFrame !== undefined ||
+      value.homeWallpaperFit !== undefined ||
+      value.homeTypeFx !== undefined ||
+      value.homeFocalX !== undefined ||
+      value.homeFocalY !== undefined,
+    { message: 'No background setting was provided' },
+  )
+
+export const backgroundLibraryUploadSchema = z.object({
+  image: z.string().min(1).max(9 * 1024 * 1024),
+  name: z.string().trim().max(120).optional(),
+})
+
+export const backgroundLibrarySelectSchema = z.object({
+  id: z.string().trim().min(1).max(260),
 })

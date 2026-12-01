@@ -90,3 +90,8 @@ const PAGE_LOCATION: PageLocation =
     : window.location
 
 export const SERVER_URL = resolveServerUrl(import.meta.env.VITE_SERVER_URL, PAGE_LOCATION, import.meta.env.DEV)
+
+export function resolveGlobalBackgroundUrl(backgroundUrl: string | null): string | undefined {
+  if (!backgroundUrl) return undefined
+  return backgroundUrl.startsWith('/uploads/') ? `${SERVER_URL}${backgroundUrl}` : backgroundUrl
+}

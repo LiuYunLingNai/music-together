@@ -1,4 +1,11 @@
-import type { AudioProxyPolicy, BackupSettings, GlobalBackgroundSettings, MusicSource } from '@music-together/shared'
+import type {
+  AudioProxyPolicy,
+  BackgroundLibraryItem,
+  BackgroundLibraryResponse,
+  BackupSettings,
+  GlobalBackgroundSettings,
+  MusicSource,
+} from '@music-together/shared'
 import type {
   AdminBackup,
   AdminOverview,
@@ -168,6 +175,16 @@ export const adminApi = {
   patchBackground: (patch: Partial<Omit<GlobalBackgroundSettings, 'backgroundUrl'>>) =>
     request<GlobalBackgroundSettings>('/api/admin/background', { method: 'PATCH', body: patch }),
   removeBackground: () => request<GlobalBackgroundSettings>('/api/admin/background', { method: 'DELETE' }),
+  listBackgroundLibrary: () => request<BackgroundLibraryResponse>('/api/admin/background/library'),
+  importBackgroundLibraryItem: (input: { image: string; name?: string }) =>
+    request<BackgroundLibraryItem>('/api/admin/background/library', { method: 'POST', body: input }),
+  selectBackgroundLibraryItem: (id: string) =>
+    request<GlobalBackgroundSettings>('/api/admin/background/library/select', { method: 'POST', body: { id } }),
+  deleteBackgroundLibraryItem: (id: string) =>
+    request<{ deletedId: string; settings: GlobalBackgroundSettings }>(
+      `/api/admin/background/library/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    ),
 }
 
 /** 毫秒时间戳 -> 本地时间文本；0/空值显示「从未」 */

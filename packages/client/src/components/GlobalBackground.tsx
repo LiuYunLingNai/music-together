@@ -1,18 +1,19 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { EVENTS, type GlobalBackgroundSettings } from '@music-together/shared'
-import { SERVER_URL } from '@/lib/config'
+import { resolveGlobalBackgroundUrl, SERVER_URL } from '@/lib/config'
 import { getProxiedCoverUrl } from '@/lib/cover'
 import { extractCoverPalette, type CoverPalette } from '@/lib/coverPalette'
 import { useSocketEvent } from '@/hooks/useSocketEvent'
 import { useGlobalBackgroundStore } from '@/stores/globalBackgroundStore'
 import { usePlayerStore } from '@/stores/playerStore'
 
-function resolveBackgroundUrl(backgroundUrl: string | null): string | undefined {
-  if (!backgroundUrl) return undefined
-  return backgroundUrl.startsWith('/uploads/') ? `${SERVER_URL}${backgroundUrl}` : backgroundUrl
-}
-
-export function GlobalBackground({ roomScoped = false }: { roomScoped?: boolean }) {
+export function GlobalBackground({
+  roomScoped = false,
+  homeManaged = false,
+}: {
+  roomScoped?: boolean
+  homeManaged?: boolean
+}) {
   const backgroundUrl = useGlobalBackgroundStore((state) => state.backgroundUrl)
   const glassOverlay = useGlobalBackgroundStore((state) => state.glassOverlay)
   const colorPreset = useGlobalBackgroundStore((state) => state.colorPreset)
@@ -21,12 +22,7 @@ export function GlobalBackground({ roomScoped = false }: { roomScoped?: boolean 
   const coverAutoTintSetting = useGlobalBackgroundStore((state) => state.coverAutoTint)
   const coverAutoTint = roomScoped && coverAutoTintSetting
   const currentTrack = usePlayerStore((state) => state.currentTrack)
-  const setBackgroundUrl = useGlobalBackgroundStore((state) => state.setBackgroundUrl)
-  const setGlassOverlay = useGlobalBackgroundStore((state) => state.setGlassOverlay)
-  const setColorPreset = useGlobalBackgroundStore((state) => state.setColorPreset)
-  const setBackgroundBrightness = useGlobalBackgroundStore((state) => state.setBackgroundBrightness)
-  const setAutoTint = useGlobalBackgroundStore((state) => state.setAutoTint)
-  const setCoverAutoTint = useGlobalBackgroundStore((state) => state.setCoverAutoTint)
+  const applySettings = useGlobalBackgroundStore((state) => state.applySettings)
   const [tint, setTint] = useState<string | null>(null)
   const [coverPalette, setCoverPalette] = useState<{ url: string; palette: CoverPalette | null } | null>(null)
 
@@ -39,12 +35,7 @@ export function GlobalBackground({ roomScoped = false }: { roomScoped?: boolean 
       })
       .then((settings) => {
         if (!cancelled) {
-          setBackgroundUrl(settings.backgroundUrl)
-          setGlassOverlay(settings.glassOverlay)
-          setColorPreset(settings.colorPreset)
-          setBackgroundBrightness(settings.backgroundBrightness)
-          setAutoTint(settings.autoTint === true)
-          setCoverAutoTint(settings.coverAutoTint === true)
+          applySettings(settings)
         }
       })
       .catch(() => {
@@ -53,22 +44,17 @@ export function GlobalBackground({ roomScoped = false }: { roomScoped?: boolean 
     return () => {
       cancelled = true
     }
-  }, [setBackgroundUrl, setGlassOverlay, setColorPreset, setBackgroundBrightness, setAutoTint, setCoverAutoTint])
+  }, [applySettings])
 
   useSocketEvent(EVENTS.SERVER_GLOBAL_BACKGROUND, (settings) => {
-    setBackgroundUrl(settings.backgroundUrl)
-    setGlassOverlay(settings.glassOverlay)
-    setColorPreset(settings.colorPreset)
-    setBackgroundBrightness(settings.backgroundBrightness)
-    setAutoTint(settings.autoTint === true)
-    setCoverAutoTint(settings.coverAutoTint === true)
+    applySettings(settings)
   })
 
   useEffect(() => {
     document.documentElement.dataset.colorPreset = colorPreset
   }, [colorPreset])
 
-  const resolvedUrl = resolveBackgroundUrl(backgroundUrl)
+  const resolvedUrl = resolveGlobalBackgroundUrl(backgroundUrl)
   const coverUrl = currentTrack?.cover ? getProxiedCoverUrl(currentTrack.cover) : undefined
 
   useEffect(() => {
@@ -188,7 +174,7 @@ export function GlobalBackground({ roomScoped = false }: { roomScoped?: boolean 
     }
   }, [autoTint, resolvedUrl])
 
-  if (!resolvedUrl) return null
+  if (homeManaged || !resolvedUrl) return null
 
   return (
     <div

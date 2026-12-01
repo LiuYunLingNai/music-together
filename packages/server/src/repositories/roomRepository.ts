@@ -428,18 +428,55 @@ export class InMemoryRoomRepository implements RoomRepository {
 
   getPublicLobbyList(): RoomListItem[] {
     // This projection is exclusively for the public lobby. Direct joins and admin APIs use get()/getAll().
+    const now = Date.now()
     return Array.from(this.rooms.values())
       .filter((room) => !room.hidden)
-      .map((room) => ({
-        id: room.id,
-        name: room.name,
-        hasPassword: room.password !== null,
-        permanent: room.permanent,
-        userCount: room.users.length,
-        currentTrackTitle: room.currentTrack?.title ?? null,
-        currentTrackArtist: room.currentTrack?.artist.join(', ') ?? null,
-        currentTrackCover: room.currentTrack?.thumbnailCover || room.currentTrack?.cover || null,
-      }))
+      .map((room) => {
+        const track = room.currentTrack
+        const lyricSource = track ? (track.metadataSource ?? track.source) : null
+        const lyricId = track ? (track.lyricId || (lyricSource !== 'bilibili' ? track.sourceId : null)) : null
+        const elapsedSec =
+          track && room.playState.isPlaying
+            ? Math.max(0, (now - room.playState.serverTimestamp) / 1000)
+            : 0
+        const rawPlayTime = track ? Math.max(0, room.playState.currentTime + elapsedSec) : null
+        const clampedPlayTime =
+          rawPlayTime !== null && track && track.duration > 0
+            ? Math.min(rawPlayTime, track.duration)
+            : rawPlayTime
+        let nextTrackTitle: string | null = null
+        if (track && room.queue.length > 0) {
+          const currentIdx = room.queue.findIndex((item) => item.id === track.id)
+          const candidate =
+            currentIdx >= 0
+              ? room.queue.length > 1
+                ? room.queue[(currentIdx + 1) % room.queue.length]
+                : null
+              : room.queue[0]
+          nextTrackTitle = candidate && candidate.id !== track.id ? candidate.title : null
+        }
+        const memberPreviews = room.users.slice(0, 3).map((user) => ({
+          nickname: user.nickname,
+          ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
+        }))
+        return {
+          id: room.id,
+          name: room.name,
+          hasPassword: room.password !== null,
+          permanent: room.permanent,
+          userCount: room.users.length,
+          currentTrackTitle: track?.title ?? null,
+          currentTrackArtist: track?.artist.join(', ') ?? null,
+          currentTrackCover: track?.thumbnailCover || track?.cover || null,
+          currentTrackSource: lyricSource,
+          currentTrackLyricId: lyricId,
+          currentTrackDuration: track?.duration ?? null,
+          currentPlayTime: clampedPlayTime !== null ? Math.round(clampedPlayTime * 10) / 10 : null,
+          isPlaying: Boolean(track && room.playState.isPlaying),
+          nextTrackTitle,
+          memberPreviews,
+        }
+      })
   }
 
   setSocketMapping(socketId: string, roomId: string, userId: string, client?: ClientInfo): void {

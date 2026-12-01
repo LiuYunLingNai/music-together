@@ -1,15 +1,18 @@
-import { HeroSection } from '@/components/Lobby/HeroSection'
+import { HeroSection, type ClickOrigin } from '@/components/Lobby/HeroSection'
+import { RoomEntryTransitionOverlay, type EnteringRoomPreview } from '@/components/Lobby/RoomEntryTransitionOverlay'
 import { RoomListSection } from '@/components/Lobby/RoomListSection'
 import { UserPopover } from '@/components/Lobby/UserPopover'
 import { GlobalBackground } from '@/components/GlobalBackground'
-import { Separator } from '@/components/ui/separator'
+import { resolveGlobalBackgroundUrl } from '@/lib/config'
 import { useLobby } from '@/hooks/useLobby'
 import { passwordErrorText } from '@/lib/passwordErrorText'
 import { unlockAudio } from '@/lib/audioUnlock'
 import { ACTION_LOADING_TIMEOUT_MS } from '@/lib/constants'
+import { analyzeWallpaperArtwork, type WallpaperAnalysis } from '@/lib/homeWallpaperAnalyzer'
 import { storage } from '@/lib/storage'
-import { runViewTransition } from '@/lib/viewTransition'
+import { recordTransitionOrigin, runViewTransition } from '@/lib/viewTransition'
 import { useSocketContext } from '@/providers/socket-context'
+import { useGlobalBackgroundStore } from '@/stores/globalBackgroundStore'
 import { useRoomStore } from '@/stores/roomStore'
 import { useChatStore } from '@/stores/chatStore'
 import { useVersionCheck } from '@/hooks/useVersionCheck'
@@ -22,14 +25,17 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAccountStore } from '@/stores/accountStore'
 import { fetchCurrentProfile, updateCurrentNickname } from '@/lib/profileApi'
+import '@/styles/home-studio.css'
 
 const loadCreateRoomDialog = () => import('@/components/Lobby/CreateRoomDialog')
 const loadNicknameDialog = () => import('@/components/Lobby/NicknameDialog')
@@ -50,6 +56,76 @@ export default function HomePage() {
   const { socket } = useSocketContext()
   const { rooms, isLoading, createRoom, joinRoom } = useLobby()
   const hasUpdate = useVersionCheck()
+  const backgroundUrl = useGlobalBackgroundStore((s) => s.backgroundUrl)
+  const glassOverlay = useGlobalBackgroundStore((s) => s.glassOverlay)
+  const backgroundBrightness = useGlobalBackgroundStore((s) => s.backgroundBrightness)
+  const homeStyle = useGlobalBackgroundStore((s) => s.homeStyle)
+  const homeMotif = useGlobalBackgroundStore((s) => s.homeMotif)
+  const homeFrame = useGlobalBackgroundStore((s) => s.homeFrame)
+  const homeWallpaperFit = useGlobalBackgroundStore((s) => s.homeWallpaperFit)
+  const homeTypeFx = useGlobalBackgroundStore((s) => s.homeTypeFx)
+  const homeFocalX = useGlobalBackgroundStore((s) => s.homeFocalX)
+  const homeFocalY = useGlobalBackgroundStore((s) => s.homeFocalY)
+  const resolvedBackgroundUrl = resolveGlobalBackgroundUrl(backgroundUrl)
+  const [wallpaperAnalysis, setWallpaperAnalysis] = useState<WallpaperAnalysis | null>(null)
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
+  const [enteringRoom, setEnteringRoom] = useState<EnteringRoomPreview | null>(null)
+  const entryOriginRef = useRef<ClickOrigin | null>(null)
+
+  const beginRoomEntry = useCallback(
+    (info: { id: string; name: string; trackTitle?: string | null; trackArtist?: string | null; cover?: string | null }, origin?: ClickOrigin) => {
+      const resolvedOrigin = origin ?? {
+        x: typeof window !== 'undefined' ? window.innerWidth / 2 : 640,
+        y: typeof window !== 'undefined' ? window.innerHeight / 2 : 360,
+      }
+      entryOriginRef.current = resolvedOrigin
+      recordTransitionOrigin(resolvedOrigin)
+      setEnteringRoom({ ...info, origin: resolvedOrigin })
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!resolvedBackgroundUrl) {
+      setWallpaperAnalysis(null)
+      return
+    }
+    let cancelled = false
+    void analyzeWallpaperArtwork(resolvedBackgroundUrl, backgroundBrightness / 100).then((result) => {
+      if (!cancelled) setWallpaperAnalysis(result)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [resolvedBackgroundUrl, backgroundBrightness])
+
+  const activeAnalysis = wallpaperAnalysis?.url === resolvedBackgroundUrl ? wallpaperAnalysis : null
+
+  const studioStyleVars = useMemo<CSSProperties>(() => {
+    const vars: Record<string, string> = {
+      '--hs-brightness': (backgroundBrightness / 100).toFixed(2),
+      '--hs-art-x': `${homeFocalX}%`,
+      '--hs-art-y': `${homeFocalY}%`,
+    }
+    if (homeStyle === 's1' && activeAnalysis?.palette) {
+      vars['--hs-tint-bg'] = activeAnalysis.palette.tintHex
+      vars['--hs-tint-bg-rgb'] = activeAnalysis.palette.tintRgb
+      vars['--hs-surface-rgb'] = activeAnalysis.palette.surfaceRgb
+      vars['--hs-atm-rgb'] = activeAnalysis.palette.atmRgb
+      vars['--hs-accent-rgb'] = activeAnalysis.palette.accentRgb
+      vars['--hs-accent2-rgb'] = activeAnalysis.palette.accent2Rgb
+      vars['--hs-paper-tint'] = activeAnalysis.palette.paperTint
+      vars['--hs-title-start'] = activeAnalysis.palette.titleStart
+      vars['--hs-title-mid'] = activeAnalysis.palette.titleMid
+      vars['--hs-title-end'] = activeAnalysis.palette.titleEnd
+      vars['--hs-ink-accent'] = activeAnalysis.palette.inkAccent
+      vars['--hs-fg'] = activeAnalysis.palette.fg
+      vars['--hs-fg-sub'] = activeAnalysis.palette.fgSub
+      vars['--hs-fg-muted'] = activeAnalysis.palette.fgMuted
+      vars['--hs-left-scrim'] = String(activeAnalysis.palette.leftScrim)
+    }
+    return vars as CSSProperties
+  }, [activeAnalysis, backgroundBrightness, homeFocalX, homeFocalY, homeStyle])
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [passwordDialog, setPasswordDialog] = useState<{ open: boolean; room: RoomListItem | null }>({
@@ -126,7 +202,9 @@ export default function HomePage() {
   useEffect(() => clearCardGlow, [clearCardGlow])
 
   // Stores the pending join action while waiting for nickname input
-  const pendingJoinRef = useRef<{ type: 'room'; room: RoomListItem } | { type: 'direct'; roomId: string } | null>(null)
+  const pendingJoinRef = useRef<
+    { type: 'room'; room: RoomListItem; origin?: ClickOrigin } | { type: 'direct'; roomId: string; origin?: ClickOrigin } | null
+  >(null)
 
   const lastJoinedRoomIdRef = useRef('')
 
@@ -137,6 +215,7 @@ export default function HomePage() {
   const onRoomError = useEffectEvent((error: { code: string; message: string }) => {
     ownRoomActionRef.current = false
     setActionLoading(false)
+    setEnteringRoom(null)
     if (error.code !== ERROR_CODE.WRONG_PASSWORD) {
       toast.error(error.message)
       return
@@ -174,6 +253,7 @@ export default function HomePage() {
     if (actionLoading) {
       actionTimeoutRef.current = setTimeout(() => {
         setActionLoading(false)
+        setEnteringRoom(null)
         toast.error('操作超时，请重试')
       }, ACTION_LOADING_TIMEOUT_MS)
     } else {
@@ -212,7 +292,12 @@ export default function HomePage() {
       setPasswordDialog({ open: false, room: null })
       setPasswordError(null)
       void fetchCurrentProfile().catch(() => null)
-      runViewTransition(() => navigate(`/room/${roomState.id}`), { kind: 'route' })
+      const origin = entryOriginRef.current ?? undefined
+      entryOriginRef.current = null
+      runViewTransition(() => {
+        setEnteringRoom(null)
+        navigate(`/room/${roomState.id}`)
+      }, { kind: 'iris', origin })
     }
 
     const onRejoinToken = (data: { roomId: string; token: string; expiresAt: number; ttlMs?: number }) => {
@@ -243,15 +328,19 @@ export default function HomePage() {
   const handleCreateRoom = async (nickname: string, roomName?: string, password?: string) => {
     await unlockAudio()
     await updateCurrentNickname(nickname).catch(() => null)
+    beginRoomEntry({
+      id: 'creating',
+      name: roomName?.trim() || `${nickname} 的听歌房`,
+    })
     setActionLoading(true)
     createRoom(nickname, roomName, password)
   }
 
   const handleRoomClick = useCallback(
-    async (room: RoomListItem) => {
+    async (room: RoomListItem, origin?: ClickOrigin) => {
       if (actionLoading) return
       if (!savedNickname) {
-        pendingJoinRef.current = { type: 'room', room }
+        pendingJoinRef.current = { type: 'room', room, origin }
         setNicknameDialogMounted(true)
         setNicknameDialogOpen(true)
         return
@@ -260,41 +349,75 @@ export default function HomePage() {
       await unlockAudio()
 
       if (room.hasPassword) {
+        entryOriginRef.current = origin ?? null
         setPasswordDialogMounted(true)
         setPasswordDialog({ open: true, room })
         setPasswordError(null)
       } else {
+        beginRoomEntry(
+          {
+            id: room.id,
+            name: room.name,
+            trackTitle: room.currentTrackTitle,
+            trackArtist: room.currentTrackArtist,
+            cover: room.currentTrackCover,
+          },
+          origin,
+        )
         setActionLoading(true)
         joinRoom(room.id, savedNickname)
       }
     },
-    [actionLoading, joinRoom, savedNickname],
+    [actionLoading, beginRoomEntry, joinRoom, savedNickname],
   )
 
   const handlePasswordSubmit = (password: string) => {
     if (!passwordDialog.room) return
     if (!savedNickname) return
+    const room = passwordDialog.room
+    beginRoomEntry(
+      {
+        id: room.id,
+        name: room.name,
+        trackTitle: room.currentTrackTitle,
+        trackArtist: room.currentTrackArtist,
+        cover: room.currentTrackCover,
+      },
+      entryOriginRef.current ?? undefined,
+    )
     setActionLoading(true)
     setPasswordError(null)
-    joinRoom(passwordDialog.room.id, savedNickname, password)
+    joinRoom(room.id, savedNickname, password)
   }
 
-  const handleDirectJoin = async () => {
+  const handleDirectJoin = async (origin?: ClickOrigin) => {
     if (actionLoading) return
-    if (!directRoomId.trim()) {
+    const trimmed = directRoomId.trim()
+    if (!trimmed) {
       toast.error('请输入房间号')
       return
     }
     if (!savedNickname) {
-      pendingJoinRef.current = { type: 'direct', roomId: directRoomId.trim() }
+      pendingJoinRef.current = { type: 'direct', roomId: trimmed, origin }
       setNicknameDialogMounted(true)
       setNicknameDialogOpen(true)
       return
     }
     await unlockAudio()
-    lastJoinedRoomIdRef.current = directRoomId.trim()
+    lastJoinedRoomIdRef.current = trimmed
+    const matched = rooms.find((r) => r.id.toLowerCase() === trimmed.toLowerCase())
+    beginRoomEntry(
+      {
+        id: trimmed,
+        name: matched?.name || `房间 #${trimmed}`,
+        trackTitle: matched?.currentTrackTitle,
+        trackArtist: matched?.currentTrackArtist,
+        cover: matched?.currentTrackCover,
+      },
+      origin,
+    )
     setActionLoading(true)
-    joinRoom(directRoomId.trim(), savedNickname)
+    joinRoom(trimmed, savedNickname)
   }
 
   /** Called after the user sets their nickname in NicknameDialog */
@@ -311,20 +434,32 @@ export default function HomePage() {
       if (pending.type === 'room') {
         const room = pending.room
         if (room.hasPassword) {
+          entryOriginRef.current = pending.origin ?? null
           setPasswordDialogMounted(true)
           setPasswordDialog({ open: true, room })
           setPasswordError(null)
         } else {
+          beginRoomEntry(
+            {
+              id: room.id,
+              name: room.name,
+              trackTitle: room.currentTrackTitle,
+              trackArtist: room.currentTrackArtist,
+              cover: room.currentTrackCover,
+            },
+            pending.origin,
+          )
           setActionLoading(true)
           joinRoom(room.id, nickname)
         }
       } else {
         lastJoinedRoomIdRef.current = pending.roomId
+        beginRoomEntry({ id: pending.roomId, name: `房间 #${pending.roomId}` }, pending.origin)
         setActionLoading(true)
         joinRoom(pending.roomId, nickname)
       }
     },
-    [joinRoom],
+    [beginRoomEntry, joinRoom],
   )
 
   return (
@@ -333,14 +468,34 @@ export default function HomePage() {
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="mt-page-surface mt-home-page flex min-h-screen flex-col bg-background"
+      data-home-style={homeStyle}
+      data-home-motif={homeMotif}
+      data-home-frame={homeFrame}
+      data-home-glass={glassOverlay ? 'on' : 'off'}
+      data-fit-mode={homeWallpaperFit}
+      data-type-fx={homeTypeFx}
+      data-img-ratio={activeAnalysis?.ratioBucket ?? 'landscape'}
+      data-has-bg={resolvedBackgroundUrl ? 'true' : 'false'}
+      style={studioStyleVars}
+      className="mt-page-surface mt-home-page mt-home-studio flex min-h-screen flex-col"
       onPointerMove={handleCardGlow}
       onPointerLeave={clearCardGlow}
     >
-      <GlobalBackground />
+      <GlobalBackground homeManaged />
+      {resolvedBackgroundUrl && (
+        <>
+          <div className="hs-aurora-layer" aria-hidden="true">
+            <img src={resolvedBackgroundUrl} alt="" decoding="async" />
+          </div>
+          <div className="hs-side-portrait-layer" aria-hidden="true">
+            <img src={resolvedBackgroundUrl} alt="" decoding="async" />
+          </div>
+        </>
+      )}
+
       {/* Header */}
-      <header className="border-b border-border/50 bg-background/80 backdrop-blur-md">
-        <div className="mx-auto flex w-[min(1040px,calc(100%-32px))] items-center justify-between py-3">
+      <header className="hs-header">
+        <div className="hs-container flex items-center justify-between py-3">
           <div className="mt-home-brand flex items-center gap-2.5">
             <span className="mt-home-brand__icon" aria-hidden="true">
               <Headphones className="mt-home-brand__headphones h-4 w-4 text-primary" />
@@ -354,31 +509,39 @@ export default function HomePage() {
       </header>
 
       {/* Main */}
-      <main className="flex-1">
-        <div className="mx-auto w-[min(1040px,calc(100%-32px))] py-8 sm:py-10">
-          <HeroSection
+      <main className="relative z-10 flex-1">
+        <HeroSection
+          rooms={rooms}
+          isLoading={isLoading}
+          directRoomId={directRoomId}
+          onDirectRoomIdChange={setDirectRoomId}
+          onCreateClick={() => {
+            setCreateDialogMounted(true)
+            setCreateDialogOpen(true)
+          }}
+          onDirectJoin={handleDirectJoin}
+          onRoomClick={handleRoomClick}
+          actionLoading={actionLoading}
+          wallpaperUrl={resolvedBackgroundUrl}
+          motif={homeMotif}
+          selectedRoomId={selectedRoomId}
+          onSelectRoomId={setSelectedRoomId}
+          tintHexLabel={activeAnalysis?.palette?.tintHex}
+        />
+
+        <section className="hs-rooms-wrap hs-container pb-10 pt-6">
+          <RoomListSection
             rooms={rooms}
             isLoading={isLoading}
-            directRoomId={directRoomId}
-            onDirectRoomIdChange={setDirectRoomId}
-            onCreateClick={() => {
-              setCreateDialogMounted(true)
-              setCreateDialogOpen(true)
-            }}
-            onDirectJoin={handleDirectJoin}
             onRoomClick={handleRoomClick}
-            actionLoading={actionLoading}
+            featuredRoomId={selectedRoomId}
           />
-
-          <Separator className="mt-soft-divider mb-8 bg-transparent" />
-
-          <RoomListSection rooms={rooms} isLoading={isLoading} onRoomClick={handleRoomClick} />
-        </div>
+        </section>
       </main>
 
       {/* Footer */}
-      <footer className="mt-[38px] border-t border-border bg-transparent">
-        <div className="mx-auto flex min-h-14 w-[min(1040px,calc(100%-32px))] flex-wrap items-center justify-between gap-2 py-4">
+      <footer className="relative z-10 mt-[38px] border-t border-border bg-transparent">
+        <div className="hs-container flex min-h-14 flex-wrap items-center justify-between gap-2 py-4">
           <span className="text-xs text-muted-foreground">
             Music Together · Made by Yueby - Forked by LiuYunLingNai && 15515151 && YuapXc ·{' '}
             <a
@@ -407,6 +570,8 @@ export default function HomePage() {
           </a>
         </div>
       </footer>
+
+      <RoomEntryTransitionOverlay entering={enteringRoom} />
 
       {/* Dialog code is fetched only when the corresponding interaction is used. */}
       <Suspense fallback={null}>

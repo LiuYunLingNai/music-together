@@ -28,8 +28,21 @@ import { getTtmlProxyMetrics } from '../services/ttmlProxyService.js'
 import { getAmllLyricsMetrics } from '../services/amllLyricsService.js'
 import { getPlaybackMetrics } from '../services/playbackMetrics.js'
 import * as authService from '../services/authService.js'
+import {
+  deleteBackgroundLibraryItem,
+  importBackgroundToLibrary,
+  isMatchingBackgroundUrl,
+  listBackgroundLibrary,
+  resolveBackgroundLibraryItem,
+} from '../services/backgroundLibraryService.js'
 import { logger } from '../utils/logger.js'
-import { EVENTS, musicSourceSchema } from '@music-together/shared'
+import {
+  EVENTS,
+  backgroundLibrarySelectSchema,
+  backgroundLibraryUploadSchema,
+  globalBackgroundPatchSchema,
+  musicSourceSchema,
+} from '@music-together/shared'
 
 function auditContext(req: Request): Record<string, unknown> {
   return {
@@ -84,25 +97,7 @@ const backgroundSourceSchema = z
   .refine((value) => Boolean(value.image) !== Boolean(value.imageUrl), {
     message: 'Provide either an image upload or an image URL',
   })
-const backgroundPatchSchema = z
-  .object({
-    glassOverlay: z.boolean().optional(),
-    colorPreset: z.enum(['gold', 'ocean', 'rose', 'violet', 'sunset', 'mint', 'mono']).optional(),
-    backgroundBrightness: z.number().int().min(20).max(100).optional(),
-    autoTint: z.boolean().optional(),
-    coverAutoTint: z.boolean().optional(),
-  })
-  .refine(
-    (value) =>
-      value.glassOverlay !== undefined ||
-      value.colorPreset !== undefined ||
-      value.backgroundBrightness !== undefined ||
-      value.autoTint !== undefined ||
-      value.coverAutoTint !== undefined,
-    {
-    message: 'No background setting was provided',
-    },
-  )
+const backgroundPatchSchema = globalBackgroundPatchSchema
 const MAX_BACKGROUND_BYTES = 6 * 1024 * 1024
 
 export function createAdminRoutes(io: TypedServer): Router {
@@ -290,6 +285,93 @@ export function createAdminRoutes(io: TypedServer): Router {
     } catch (err) {
       logger.error('Global background removal failed', err, auditContext(req))
       res.status(500).json({ error: 'Failed to remove background' })
+    }
+  })
+
+  router.get('/background/library', async (req, res) => {
+    try {
+      const backgroundsDir = path.join(path.dirname(databasePath), 'backgrounds')
+      const library = await listBackgroundLibrary(backgroundsDir)
+      res.json(library)
+    } catch (err) {
+      logger.error('Failed to list background library', err, auditContext(req))
+      res.status(500).json({ error: 'Failed to list background library' })
+    }
+  })
+
+  router.post('/background/library', async (req, res) => {
+    const parsed = backgroundLibraryUploadSchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid image payload' })
+      return
+    }
+    try {
+      const backgroundsDir = path.join(path.dirname(databasePath), 'backgrounds')
+      const item = await importBackgroundToLibrary(backgroundsDir, parsed.data)
+      logger.info('服务器管理员导入了壁纸到背景库', {
+        event: 'admin.background_library_imported',
+        ...auditContext(req),
+        itemId: item.id,
+        bytes: item.size,
+      })
+      res.status(201).json(item)
+    } catch (err) {
+      logger.warn('Background library import failed', { err, ...auditContext(req) })
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Invalid image data' })
+    }
+  })
+
+  router.post('/background/library/select', async (req, res) => {
+    const parsed = backgroundLibrarySelectSchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid background item id' })
+      return
+    }
+    try {
+      const backgroundsDir = path.join(path.dirname(databasePath), 'backgrounds')
+      const resolved = await resolveBackgroundLibraryItem(backgroundsDir, parsed.data.id)
+      if (!resolved) {
+        res.status(404).json({ error: '背景图片不存在或已移除' })
+        return
+      }
+      const settings = globalBackgroundRepo.update({ backgroundUrl: resolved.item.url })
+      io.emit(EVENTS.SERVER_GLOBAL_BACKGROUND, settings)
+      logger.info('服务器管理员从壁纸库切换了全局背景', {
+        event: 'admin.background_library_selected',
+        ...auditContext(req),
+        itemId: resolved.item.id,
+      })
+      res.json(settings)
+    } catch (err) {
+      logger.error('Failed to select background library item', err, auditContext(req))
+      res.status(500).json({ error: 'Failed to apply background image' })
+    }
+  })
+
+  router.delete('/background/library/:id', async (req, res) => {
+    try {
+      const id = req.params.id
+      const backgroundsDir = path.join(path.dirname(databasePath), 'backgrounds')
+      const removed = await deleteBackgroundLibraryItem(backgroundsDir, id)
+      if (!removed) {
+        res.status(404).json({ error: '背景图片不存在' })
+        return
+      }
+      const current = globalBackgroundRepo.get()
+      let settings = current
+      if (isMatchingBackgroundUrl(current.backgroundUrl, removed.url)) {
+        settings = globalBackgroundRepo.update({ backgroundUrl: null })
+        io.emit(EVENTS.SERVER_GLOBAL_BACKGROUND, settings)
+      }
+      logger.info('服务器管理员删除了壁纸库图片', {
+        event: 'admin.background_library_deleted',
+        ...auditContext(req),
+        itemId: removed.id,
+      })
+      res.json({ deletedId: removed.id, settings })
+    } catch (err) {
+      logger.error('Failed to delete background library item', err, auditContext(req))
+      res.status(500).json({ error: 'Failed to delete background image' })
     }
   })
 

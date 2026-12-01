@@ -42,13 +42,32 @@ test('getPublicLobbyList projects lightweight cover artwork with thumbnail fallb
     id: 't-thumb',
     cover: 'https://p1.music.126.net/full-1.jpg',
     thumbnailCover: 'https://p1.music.126.net/thumb-1.jpg',
+    lyricId: 'lyric-186016',
+    duration: 240,
   })
+  thumbRoom.queue = [
+    thumbRoom.currentTrack,
+    makeTrack({ id: 't-next', title: '稻香' }),
+  ]
+  thumbRoom.playState = {
+    isPlaying: true,
+    currentTime: 30,
+    serverTimestamp: Date.now() - 5000,
+  }
   fullCoverRoom.currentTrack = makeTrack({
     id: 't-full',
     title: '夜曲',
     cover: 'https://p1.music.126.net/full-2.jpg',
     thumbnailCover: undefined,
+    source: 'tencent',
+    sourceId: 'qq-100',
+    duration: 210,
   })
+  fullCoverRoom.playState = {
+    isPlaying: false,
+    currentTime: 42.5,
+    serverTimestamp: Date.now() - 20000,
+  }
   idleRoom.currentTrack = null
   hiddenRoom.hidden = true
   hiddenRoom.currentTrack = makeTrack({ id: 't-hidden' })
@@ -57,11 +76,32 @@ test('getPublicLobbyList projects lightweight cover artwork with thumbnail fallb
     const list = roomRepo.getPublicLobbyList()
     const byId = new Map(list.map((item) => [item.id, item]))
 
-    assert.equal(byId.get(thumbRoom.id)?.currentTrackCover, 'https://p1.music.126.net/thumb-1.jpg')
-    assert.equal(byId.get(fullCoverRoom.id)?.currentTrackCover, 'https://p1.music.126.net/full-2.jpg')
-    assert.equal(byId.get(fullCoverRoom.id)?.hasPassword, true)
-    assert.equal(byId.get(idleRoom.id)?.currentTrackCover, null)
-    assert.equal(byId.get(idleRoom.id)?.currentTrackTitle, null)
+    const thumbItem = byId.get(thumbRoom.id)
+    const fullItem = byId.get(fullCoverRoom.id)
+    const idleItem = byId.get(idleRoom.id)
+
+    assert.equal(thumbItem?.currentTrackCover, 'https://p1.music.126.net/thumb-1.jpg')
+    assert.equal(thumbItem?.currentTrackSource, 'netease')
+    assert.equal(thumbItem?.currentTrackLyricId, 'lyric-186016')
+    assert.equal(thumbItem?.currentTrackDuration, 240)
+    assert.equal(thumbItem?.isPlaying, true)
+    assert.ok((thumbItem?.currentPlayTime ?? 0) >= 34 && (thumbItem?.currentPlayTime ?? 0) <= 37)
+    assert.equal(thumbItem?.nextTrackTitle, '稻香')
+    assert.equal(thumbItem?.memberPreviews?.[0]?.nickname, 'Owner1')
+
+    assert.equal(fullItem?.currentTrackCover, 'https://p1.music.126.net/full-2.jpg')
+    assert.equal(fullItem?.hasPassword, true)
+    assert.equal(fullItem?.currentTrackSource, 'tencent')
+    assert.equal(fullItem?.currentTrackLyricId, 'qq-100')
+    assert.equal(fullItem?.isPlaying, false)
+    assert.equal(fullItem?.currentPlayTime, 42.5)
+
+    assert.equal(idleItem?.currentTrackCover, null)
+    assert.equal(idleItem?.currentTrackTitle, null)
+    assert.equal(idleItem?.currentTrackSource, null)
+    assert.equal(idleItem?.currentTrackLyricId, null)
+    assert.equal(idleItem?.currentPlayTime, null)
+    assert.equal(idleItem?.isPlaying, false)
     assert.equal(byId.has(hiddenRoom.id), false)
   } finally {
     roomRepo.delete(thumbRoom.id)

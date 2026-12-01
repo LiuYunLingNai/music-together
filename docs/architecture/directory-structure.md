@@ -44,7 +44,8 @@ src/
 │   │   ├── PasswordDialog.tsx  #     输入房间密码弹窗
 │   │   ├── RoomCard.tsx        #     房间列表卡片
 │   │   ├── UserPopover.tsx     #     用户信息气泡
-│   │   ├── HeroSection.tsx     #     首页顶部迎宾与 Q 弹创建/输号直达区
+│   │   ├── HeroSection.tsx     #     首页顶部迎宾、融景画框（F1~F10）与创建/输号直达区
+│   │   ├── HomeMusicDeck.tsx   #     首页多风格音乐台（T1~T8 表达 + 3D 封面流 + 丝滑切房）
 │   │   ├── LiveTurntableShowcase.tsx # 首页实体唱片叠层翻页展示架
 │   │   └── RoomListSection.tsx #     活跃房间列表区域
 │   ├── TrackListItem.tsx        #   共享曲目行渲染（序号+封面+标题VIP+歌手可点击+时长+isAdded 添加按钮+可选加入歌单按钮 onAddToPlaylist，memo 优化）
@@ -260,6 +261,7 @@ src/
 │   ├── tencentAuthService.ts  #   QQ 音乐认证（5 步 OAuth QR 扫码登录：ptqrshow/ptqrlogin/check_sig/authorize/QQLogin 换取 musickey；zzc 签名防风控；getUserInfo 获取昵称 + VIP 状态；getUserPlaylists 获取自建 + 收藏歌单；getPlaylistTracks 分页获取歌单歌曲）
 │   ├── voteService.ts          #   投票状态、成员重算与原子领取
 │   ├── voteActionService.ts    #   已通过投票的播放器/队列动作执行
+│   ├── backgroundLibraryService.ts # 全局背景图本地壁纸库服务（扫描数据目录 backgrounds/ 与 library/、批量 WebP 转码导入、路径边界校验、删除）
 │   └── adminSetupService.ts    #   首次初始化：判断是否需要创建首个管理员（无 admin 角色且未配置 SERVER_ADMIN_IDS）与事务化创建
 │
 ├── repositories/               # 数据仓库：内存状态与 SQLite 持久化

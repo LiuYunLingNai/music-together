@@ -121,6 +121,75 @@ export interface BackupSettings {
 
 export type ColorPreset = 'gold' | 'ocean' | 'rose' | 'violet' | 'sunset' | 'mint' | 'mono'
 
+export const HOME_STYLE_PRESETS = ['s1', 's2', 's3', 's4', 's5'] as const
+export type HomeStylePreset = (typeof HOME_STYLE_PRESETS)[number]
+
+export const HOME_MUSIC_MOTIFS = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'] as const
+export type HomeMusicMotif = (typeof HOME_MUSIC_MOTIFS)[number]
+
+export const HOME_FRAME_PRESETS = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8', 'f9', 'f10'] as const
+export type HomeFramePreset = (typeof HOME_FRAME_PRESETS)[number]
+
+export const HOME_WALLPAPER_FIT_MODES = ['smart', 'contain', 'cover'] as const
+export type HomeWallpaperFitMode = (typeof HOME_WALLPAPER_FIT_MODES)[number]
+
+export const HOME_TYPE_FX_MODES = ['gradient', 'duotone', 'pure'] as const
+export type HomeTypeFxMode = (typeof HOME_TYPE_FX_MODES)[number]
+
+export const HOME_STYLE_OPTIONS: ReadonlyArray<{ value: HomeStylePreset; label: string; description: string }> = [
+  { value: 's1', label: 'S1 氛围融景', description: '随壁纸自动取色，柔光融景与自适应字体' },
+  { value: 's2', label: 'S2 纯黑画廊', description: '纯黑无彩色展柜 + 极细白灰描边' },
+  { value: 's3', label: 'S3 暖木暗房', description: '胡桃暗底 + 虚线软木边框 + 暖奶油字色' },
+  { value: 's4', label: 'S4 极简指令台', description: '黑曜石暗底 + 靛蓝精密描边' },
+  { value: 's5', label: 'S5 声学遥测', description: '锐利工业倒角 + 编号索引 + 信号绿状态色' },
+]
+
+export const HOME_MOTIF_OPTIONS: ReadonlyArray<{ value: HomeMusicMotif; label: string; description: string }> = [
+  { value: 't1', label: 'T1 唱针黑胶', description: '金属唱臂落针/抬针 + 旋入换碟' },
+  { value: 't2', label: 'T2 声波电台', description: '20 阶声波律动 + 下一个房间预告' },
+  { value: 't3', label: 'T3 透明磁带', description: '双卷轴快卷换带 + 熏黑机身' },
+  { value: 't4', label: 'T4 3D 封面流', description: '两侧渐隐边缘 + 持久 DOM 3D 滑行' },
+  { value: 't5', label: 'T5 透明 CD 机', description: '镭射彩虹光盘折射 + 透明轴心' },
+  { value: 't6', label: 'T6 同步歌词台', description: '3 行实时滚动歌词 + 房间状态播报' },
+  { value: 't7', label: 'T7 VU 指针表', description: '复古双声道模拟发光电平指针摆动' },
+  { value: 't8', label: 'T8 极简悬浮条', description: '最小体积透明胶囊，几乎不遮挡壁纸' },
+]
+
+export const HOME_FRAME_OPTIONS: ReadonlyArray<{ value: HomeFramePreset; label: string; description: string }> = [
+  { value: 'f1', label: 'F1 悬浮电影框', description: '柔边溢光 + 竖屏智能完整展示' },
+  { value: 'f2', label: 'F2 跨界浮台', description: '音乐台下沉露人物' },
+  { value: 'f3', label: 'F3 舱室画窗', description: '左墨右原画，清晰分区' },
+  { value: 'f4', label: 'F4 装裱卡纸', description: '同心 32/20px 画框卡纸' },
+  { value: 'f5', label: 'F5 无界羽化', description: '0 硬边，与顶栏/暗墙彻底融为一体' },
+  { value: 'f6', label: 'F6 上画下台', description: '上方无遮挡壁纸 + 下方悬浮操作台' },
+  { value: 'f7', label: 'F7 暗房明信片', description: '左实墙护字、右装裱实景片' },
+  { value: 'f8', label: 'F8 竖版立绘', description: '竖屏走右侧高框，超宽图自动切顶幅' },
+  { value: 'f9', label: 'F9 全页侧立绘', description: '整屏高度人物立绘常驻右侧' },
+  { value: 'f10', label: 'F10 自适应 Bento', description: '按 9:16 / 1:1 / 16:9 / 21:9 自动变形展柜' },
+]
+
+export const HOME_WALLPAPER_FIT_OPTIONS: ReadonlyArray<{ value: HomeWallpaperFitMode; label: string; description: string }> = [
+  { value: 'smart', label: '全比例智能适配', description: '自动识别竖屏、方图、横屏与超宽屏并切换最佳构图' },
+  { value: 'contain', label: '强制完整展示', description: '保留壁纸完整画面，不裁切人物主体' },
+  { value: 'cover', label: '强制裁切铺满', description: '铺满画框区域，可配合 X/Y 焦点自由微调取景' },
+]
+
+export const HOME_TYPE_FX_OPTIONS: ReadonlyArray<{ value: HomeTypeFxMode; label: string; description: string }> = [
+  { value: 'gradient', label: '壁纸渐变', description: '提取壁纸主辅双色生成柔和丝光渐变标题' },
+  { value: 'duotone', label: '双色点缀', description: '瓷白主标题搭配壁纸主题色高亮关键词' },
+  { value: 'pure', label: '纯净白字', description: '简洁高对比纯白排版，壁纸色彩仅用于边框与光晕' },
+]
+
+export const DEFAULT_HOME_STUDIO_SETTINGS = {
+  homeStyle: 's1' as HomeStylePreset,
+  homeMotif: 't1' as HomeMusicMotif,
+  homeFrame: 'f10' as HomeFramePreset,
+  homeWallpaperFit: 'smart' as HomeWallpaperFitMode,
+  homeTypeFx: 'gradient' as HomeTypeFxMode,
+  homeFocalX: 50,
+  homeFocalY: 22,
+}
+
 /** Administrator-managed background shared by the lobby and every room page. */
 export interface GlobalBackgroundSettings {
   backgroundUrl: string | null
@@ -129,6 +198,39 @@ export interface GlobalBackgroundSettings {
   backgroundBrightness: number
   autoTint: boolean
   coverAutoTint: boolean
+  /** 首页视觉风格（可选以兼容旧客户端与旧持久化数据）。 */
+  homeStyle?: HomeStylePreset
+  /** 首页音乐台表达形式（可选以兼容旧客户端与旧持久化数据）。 */
+  homeMotif?: HomeMusicMotif
+  /** 首页壁纸画框构图（可选以兼容旧客户端与旧持久化数据）。 */
+  homeFrame?: HomeFramePreset
+  /** 首页多比例壁纸适配策略（可选以兼容旧客户端与旧持久化数据）。 */
+  homeWallpaperFit?: HomeWallpaperFitMode
+  /** 首页壁纸取色字体效果（可选以兼容旧客户端与旧持久化数据）。 */
+  homeTypeFx?: HomeTypeFxMode
+  /** 首页壁纸横向焦点（0-100，默认 50）。 */
+  homeFocalX?: number
+  /** 首页壁纸纵向焦点（0-100，默认 22）。 */
+  homeFocalY?: number
+}
+
+export interface BackgroundLibraryItem {
+  /** Safe opaque identifier (`lib:<file>` or `dir:<file>`) used for select/delete APIs. */
+  id: string
+  /** Display filename (sanitized basename). */
+  name: string
+  /** Public URL served under `/uploads/backgrounds/...`. */
+  url: string
+  /** `'library'` for imported items, `'folder'` for files placed directly in server backgrounds directory. */
+  source: 'library' | 'folder'
+  size: number
+  updatedAt: number
+}
+
+export interface BackgroundLibraryResponse {
+  items: BackgroundLibraryItem[]
+  /** Safe relative hint for self-hosted admins (`backgrounds/`). Never exposes absolute host paths. */
+  localDirHint: string
 }
 
 /** Music platforms that can supply lyrics and cover art for Bilibili videos. */
@@ -413,6 +515,12 @@ export interface VoteState {
   payload?: Record<string, unknown>
 }
 
+/** 大厅房间卡与顶部热播台展示用的轻量在线成员摘要。 */
+export interface RoomMemberPreview {
+  nickname: string
+  avatarUrl?: string | null
+}
+
 /** 房间列表项 -- 用于首页房间大厅展示（轻量，不含完整 queue/users） */
 export interface RoomListItem {
   id: string
@@ -424,6 +532,20 @@ export interface RoomListItem {
   currentTrackArtist: string | null
   /** 当前播放曲目的轻量封面地址（优先缩略图）；可选以兼容旧客户端。 */
   currentTrackCover?: string | null
+  /** 当前播放曲目的歌词查询音源（可选，供大厅 T6 实时歌词展示）。 */
+  currentTrackSource?: MusicSource | null
+  /** 当前播放曲目的歌词 ID（可选，供大厅 T6 实时歌词展示）。 */
+  currentTrackLyricId?: string | null
+  /** 当前播放曲目的时长（秒，可选）。 */
+  currentTrackDuration?: number | null
+  /** 服务端当前估算播放进度（秒，可选）。 */
+  currentPlayTime?: number | null
+  /** 当前房间是否处于播放态（可选）。 */
+  isPlaying?: boolean
+  /** 队列下一首曲目标题（可选，供首页主推房间卡展示）。 */
+  nextTrackTitle?: string | null
+  /** 在线成员头像摘要（最多 3 人，可选，供首页头像堆叠展示）。 */
+  memberPreviews?: RoomMemberPreview[]
 }
 
 /** 平台认证状态（前端展示用，不含 cookie 明文） */

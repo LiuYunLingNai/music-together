@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import { Music } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { RoomListItem } from '@music-together/shared'
-import { RoomCard } from './RoomCard'
+import { RoomCard, type RoomCardTier } from './RoomCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { OdometerNumber } from '@/components/ui/odometer-number'
 
 interface RoomListSectionProps {
   rooms: RoomListItem[]
   isLoading: boolean
-  onRoomClick: (room: RoomListItem) => void
+  onRoomClick: (room: RoomListItem, origin?: { x: number; y: number }) => void
+  featuredRoomId?: string | null
 }
 
-export function RoomListSection({ rooms, isLoading, onRoomClick }: RoomListSectionProps) {
+export function RoomListSection({ rooms, isLoading, onRoomClick, featuredRoomId }: RoomListSectionProps) {
   const prefersReducedMotion = Boolean(useReducedMotion())
   const gridRef = useRef<HTMLDivElement | null>(null)
   const rafRef = useRef<number | null>(null)
@@ -21,6 +22,35 @@ export function RoomListSection({ rooms, isLoading, onRoomClick }: RoomListSecti
     y: -9999,
     activeCard: null,
   })
+
+  // Order rooms so playing rooms come first (by listener count), with the #1 playing room promoted to Tier 1 Lead Card.
+  const tieredRooms = useMemo<Array<{ room: RoomListItem; tier: RoomCardTier }>>(() => {
+    if (rooms.length === 0) return []
+    const sorted = [...rooms].sort((a, b) => {
+      const aPlaying = a.currentTrackTitle ? 1 : 0
+      const bPlaying = b.currentTrackTitle ? 1 : 0
+      if (aPlaying !== bPlaying) return bPlaying - aPlaying
+      return b.userCount - a.userCount
+    })
+    let promotedLead = false
+    return sorted.map((room) => {
+      if (!room.currentTrackTitle) {
+        return { room, tier: 'idle' }
+      }
+      if (!promotedLead) {
+        promotedLead = true
+        return { room, tier: 'lead' }
+      }
+      return { room, tier: 'active' }
+    })
+  }, [rooms])
+
+  const gridLayout = useMemo<'bento-split' | 'pair-split' | 'single'>(() => {
+    const activeSiblings = tieredRooms.filter((item) => item.tier === 'active').length
+    if (activeSiblings >= 2) return 'bento-split'
+    if (activeSiblings === 1) return 'pair-split'
+    return 'single'
+  }, [tieredRooms])
 
   const resetTilt = useCallback(() => {
     const grid = gridRef.current
@@ -97,20 +127,23 @@ export function RoomListSection({ rooms, isLoading, onRoomClick }: RoomListSecti
 
   return (
     <>
-      <div className="mb-4">
-        <h2 className="inline-flex items-center gap-2 text-lg font-semibold text-foreground/85">
-          <span
-            aria-hidden="true"
-            className="mt-live-dot"
-            data-active={!isLoading && rooms.length > 0 ? 'true' : undefined}
-          />
-          <span>活跃房间</span>
+      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="hs-section-h2 inline-flex items-center gap-2.5">
+          {!isLoading && rooms.length > 0 ? (
+            <span aria-hidden="true" className="hs-live-dot !mr-0" />
+          ) : (
+            <span aria-hidden="true" className="mt-live-dot" />
+          )}
+          <span>正在听歌的房间</span>
           {!isLoading && rooms.length > 0 && (
             <span className="inline-flex items-center text-sm font-normal tabular-nums text-muted-foreground">
               (<OdometerNumber value={rooms.length} reducedMotion={prefersReducedMotion} />)
             </span>
           )}
         </h2>
+        {!isLoading && rooms.length > 0 && (
+          <span className="text-xs text-muted-foreground/80">点击任意房间直接进入同听</span>
+        )}
       </div>
 
       {isLoading ? (
@@ -155,11 +188,19 @@ export function RoomListSection({ rooms, isLoading, onRoomClick }: RoomListSecti
           ref={gridRef}
           onPointerMove={handleGridPointerMove}
           onPointerLeave={handleGridPointerLeave}
-          className="mt-room-grid grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3"
+          data-layout={gridLayout}
+          className="mt-room-grid hs-rooms-grid"
         >
           <AnimatePresence mode="popLayout" initial={false}>
-            {rooms.map((room, i) => (
-              <RoomCard key={room.id} room={room} index={i} onClick={onRoomClick} />
+            {tieredRooms.map(({ room, tier }, i) => (
+              <RoomCard
+                key={room.id}
+                room={room}
+                index={i}
+                tier={tier}
+                onClick={onRoomClick}
+                featured={featuredRoomId === room.id}
+              />
             ))}
           </AnimatePresence>
         </div>
