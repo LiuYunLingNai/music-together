@@ -49,7 +49,7 @@
     "react-colorful": "^5.8.1",
     "react-dom": "^19.2.8",
     "react-error-boundary": "^6.1.2",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.5",
     "react-window": "^2.5.0",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.6.0",

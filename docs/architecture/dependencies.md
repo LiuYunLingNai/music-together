@@ -14,7 +14,7 @@
 | **权限**     | @casl/react                                                | ^5.0.1   | RBAC 权限（配合 @casl/ability）         |
 | **错误边界** | react-error-boundary                                       | ^6.1.2   | React Error Boundary                    |
 | **状态管理** | zustand                                                    | ^5.0.15  | 轻量全局状态                            |
-| **路由**     | react-router-dom                                           | ^7.18.2  | 客户端路由                              |
+| **路由**     | react-router-dom                                           | ^7.18.5  | 客户端路由                              |
 | **实时通信** | 浏览器原生 WebSocket                                       | —        | `/ws` JSON 事件协议                     |
 | **音频**     | howler                                                     | ^2.2.4   | 音频播放引擎                            |
 |              | @applemusic-like-lyrics/core                               | ^0.6.0   | 歌词渲染核心与逐词动画                  |
@@ -46,7 +46,7 @@
 | **UI**     | react, react-dom   | ^19.2.8  | UI 基础                                                 |
 |            | tailwindcss        | ^4.1.18  | 原子化 CSS（深色主题）                                  |
 |            | @iconify/react     | ^5.2.1   | 图标（侧边栏导航与操作按钮）                            |
-| **路由**   | react-router-dom   | ^7.18.2  | 管理端路由与守卫                                        |
+| **路由**   | react-router-dom   | ^7.18.5  | 管理端路由与守卫                                        |
 | **文档**   | marked             | ^16.3.0  | 渲染内置接口文档（DocsPage）                            |
 | **共享**   | @music-together/shared | workspace | 复用 AudioProxyPolicy / BackupSettings 等类型与校验约束 |
 | **实时通信** | —                  | —        | 仅调用 REST 接口，不连接 `/ws`                          |
