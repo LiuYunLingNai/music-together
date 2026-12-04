@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, useContext, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useState, useEffect, useCallback, useContext, useMemo, useRef, type CSSProperties } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { EVENTS, ERROR_CODE, TIMING, type VoteAction } from '@music-together/shared'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { toast } from 'sonner'
 import { Flame, Loader2, MessageSquare } from 'lucide-react'
 import { InteractionGate } from '@/components/InteractionGate'
@@ -16,6 +16,18 @@ import { ChatPanel } from '@/components/Chat/ChatPanel'
 import { ChatCometsOverlay } from '@/components/Chat/ChatCometsOverlay'
 import { HotSongsPanel } from '@/components/Room/HotSongsPanel'
 import { RoomHeader } from '@/components/Room/RoomHeader'
+import { RoomSidePanel } from '@/components/Room/RoomSidePanel'
+import {
+  CHAT_PANEL_WIDTH,
+  HOT_SONGS_PANEL_WIDTH,
+  getPlayerSafeInset,
+  readStoredSidePanelSizes,
+  resolveSidePanelDimensions,
+  writeStoredSidePanelSizes,
+  type RoomSidePanelSizes,
+  type SidePanelId,
+  type SidePanelSize,
+} from '@/components/Room/sidePanelLayout'
 import { SearchDialog } from '@/components/Overlays/SearchDialog'
 import { QueueDrawer } from '@/components/Overlays/QueueDrawer'
 import { SettingsDialog, type SettingsTab } from '@/components/Overlays/SettingsDialog'
@@ -28,7 +40,6 @@ import { PlaybackFailureDialog } from '@/components/Overlays/PlaybackFailureDial
 import { PasswordDialog } from '@/components/Lobby/PasswordDialog'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { OdometerNumber } from '@/components/ui/odometer-number'
-import { cn } from '@/lib/utils'
 import { passwordErrorText } from '@/lib/passwordErrorText'
 import { isAudioUnlocked, unlockAudio } from '@/lib/audioUnlock'
 import { SERVER_URL } from '@/lib/config'
@@ -85,6 +96,7 @@ const SPACE_SHORTCUT_INTERACTIVE_SELECTOR = [
   '[role="switch"]',
   '[role="checkbox"]',
   '[role="radio"]',
+  '[role="separator"]',
 ].join(',')
 
 function PlaybackSpaceShortcut({ enabled, blocked, onPlay, onPause, onStartVote }: PlaybackSpaceShortcutProps) {
@@ -155,107 +167,6 @@ interface RoomCheckInfo {
   userCount: number
 }
 
-interface RoomSidePanelProps {
-  side: 'left' | 'right'
-  label: string
-  width: number
-  children: ReactNode
-}
-
-const HOT_SONGS_PANEL_WIDTH = 288
-const CHAT_PANEL_WIDTH = 320
-const PANEL_CONTENT_GAP = 16
-const PANEL_EDGE_INSET = 'clamp(12px, 2vw, 24px)'
-
-function getPlayerSafeInset(panelWidth: number): string {
-  return `calc(${PANEL_EDGE_INSET} + ${panelWidth + PANEL_CONTENT_GAP}px)`
-}
-
-function RoomSidePanel({ side, label, width, children }: RoomSidePanelProps) {
-  const reduceMotion = useReducedMotion()
-  const panelRef = useRef<HTMLElement>(null)
-  const boundsRef = useRef<DOMRect | null>(null)
-  const pointerRef = useRef({ x: 0, y: 0 })
-  const frameRef = useRef<number | null>(null)
-  const offset = reduceMotion ? 0 : side === 'left' ? -24 : 24
-
-  const flushPointerGlow = useCallback(() => {
-    frameRef.current = null
-    const panel = panelRef.current
-    if (!panel) return
-    panel.style.setProperty('--mt-panel-glow-x', `${pointerRef.current.x}px`)
-    panel.style.setProperty('--mt-panel-glow-y', `${pointerRef.current.y}px`)
-  }, [])
-
-  const queuePointerGlow = useCallback(
-    (clientX: number, clientY: number, bounds: DOMRect) => {
-      pointerRef.current = {
-        x: Math.min(bounds.width / 2, Math.max(-bounds.width / 2, clientX - bounds.left - bounds.width / 2)),
-        y: Math.min(bounds.height / 2, Math.max(-bounds.height / 2, clientY - bounds.top - bounds.height / 2)),
-      }
-      if (frameRef.current === null) frameRef.current = requestAnimationFrame(flushPointerGlow)
-    },
-    [flushPointerGlow],
-  )
-
-  const handlePointerEnter = useCallback(
-    (event: React.PointerEvent<HTMLElement>) => {
-      if (reduceMotion || event.pointerType !== 'mouse') return
-      const bounds = event.currentTarget.getBoundingClientRect()
-      boundsRef.current = bounds
-      queuePointerGlow(event.clientX, event.clientY, bounds)
-    },
-    [queuePointerGlow, reduceMotion],
-  )
-
-  const handlePointerMove = useCallback(
-    (event: React.PointerEvent<HTMLElement>) => {
-      if (reduceMotion || event.pointerType !== 'mouse') return
-      const bounds = boundsRef.current ?? event.currentTarget.getBoundingClientRect()
-      boundsRef.current = bounds
-      queuePointerGlow(event.clientX, event.clientY, bounds)
-    },
-    [queuePointerGlow, reduceMotion],
-  )
-
-  const handlePointerLeave = useCallback(() => {
-    boundsRef.current = null
-  }, [])
-
-  useEffect(() => {
-    const panel = panelRef.current
-    const observer = panel ? new ResizeObserver(() => (boundsRef.current = null)) : null
-    if (panel && observer) observer.observe(panel)
-    return () => {
-      observer?.disconnect()
-      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
-    }
-  }, [])
-
-  return (
-    <motion.aside
-      ref={panelRef}
-      data-floating-island=""
-      aria-label={label}
-      initial={{ opacity: 0, x: offset }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: offset }}
-      transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: 'easeOut' }}
-      className={cn(
-        'mt-room-side-panel absolute bottom-[clamp(16px,2.5vh,28px)] top-[68px] z-30',
-        side === 'left' && 'left-[clamp(12px,2vw,24px)]',
-        side === 'right' && 'right-[clamp(12px,2vw,24px)]',
-      )}
-      style={{ width }}
-      onPointerEnter={handlePointerEnter}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
-    >
-      {children}
-    </motion.aside>
-  )
-}
-
 export default function RoomPage() {
   const { roomId } = useParams<{ roomId: string }>()
   const navigate = useNavigate()
@@ -315,12 +226,86 @@ export default function RoomPage() {
   // desktop users can reveal hot songs anytime via the left edge breathing handle.
   const [hotSongsOpen, setHotSongsOpen] = useState(false)
   const [hotSongsMobileOpen, setHotSongsMobileOpen] = useState(false)
+  const [panelSizes, setPanelSizes] = useState<RoomSidePanelSizes>(readStoredSidePanelSizes)
+  const [resizingSidePanel, setResizingSidePanel] = useState(false)
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    height: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }))
+
+  useEffect(() => {
+    const handleViewportResize = () => {
+      setViewport((prev) =>
+        prev.width === window.innerWidth && prev.height === window.innerHeight
+          ? prev
+          : { width: window.innerWidth, height: window.innerHeight },
+      )
+    }
+    window.addEventListener('resize', handleViewportResize)
+    return () => window.removeEventListener('resize', handleViewportResize)
+  }, [])
+
   const { activeVote, voteOutcome, startVote, castVote } = useVote()
   const hotSongsPanelVisible = showDesktopHotSongs && hotSongsOpen
   const chatPanelVisible = showDesktopChat && chatOpen
+  const resolvedPanelLayout = useMemo(
+    () => resolveSidePanelDimensions(panelSizes, viewport, { hotSongs: hotSongsPanelVisible, chat: chatPanelVisible }),
+    [panelSizes, viewport, hotSongsPanelVisible, chatPanelVisible],
+  )
+
+  const updatePanelSize = useCallback((panel: SidePanelId, next: SidePanelSize, commit: boolean) => {
+    setPanelSizes((prev) => {
+      const updated: RoomSidePanelSizes = { ...prev, [panel]: next }
+      if (commit) writeStoredSidePanelSizes(updated)
+      return updated
+    })
+  }, [])
+
+  const resetPanelWidth = useCallback((panel: SidePanelId) => {
+    const defaultWidth = panel === 'hotSongs' ? HOT_SONGS_PANEL_WIDTH : CHAT_PANEL_WIDTH
+    setPanelSizes((prev) => {
+      const updated: RoomSidePanelSizes = { ...prev, [panel]: { ...prev[panel], width: defaultWidth } }
+      writeStoredSidePanelSizes(updated)
+      return updated
+    })
+  }, [])
+
+  const resetPanelHeight = useCallback((panel: SidePanelId) => {
+    setPanelSizes((prev) => {
+      const updated: RoomSidePanelSizes = { ...prev, [panel]: { ...prev[panel], height: null } }
+      writeStoredSidePanelSizes(updated)
+      return updated
+    })
+  }, [])
+
+  const resetPanelBoth = useCallback((panel: SidePanelId) => {
+    const defaultWidth = panel === 'hotSongs' ? HOT_SONGS_PANEL_WIDTH : CHAT_PANEL_WIDTH
+    setPanelSizes((prev) => {
+      const updated: RoomSidePanelSizes = { ...prev, [panel]: { width: defaultWidth, height: null } }
+      writeStoredSidePanelSizes(updated)
+      return updated
+    })
+  }, [])
+
+  const handleHotSongsResize = useCallback(
+    (next: SidePanelSize, commit: boolean) => updatePanelSize('hotSongs', next, commit),
+    [updatePanelSize],
+  )
+  const handleHotSongsResetWidth = useCallback(() => resetPanelWidth('hotSongs'), [resetPanelWidth])
+  const handleHotSongsResetHeight = useCallback(() => resetPanelHeight('hotSongs'), [resetPanelHeight])
+  const handleHotSongsResetBoth = useCallback(() => resetPanelBoth('hotSongs'), [resetPanelBoth])
+
+  const handleChatResize = useCallback(
+    (next: SidePanelSize, commit: boolean) => updatePanelSize('chat', next, commit),
+    [updatePanelSize],
+  )
+  const handleChatResetWidth = useCallback(() => resetPanelWidth('chat'), [resetPanelWidth])
+  const handleChatResetHeight = useCallback(() => resetPanelHeight('chat'), [resetPanelHeight])
+  const handleChatResetBoth = useCallback(() => resetPanelBoth('chat'), [resetPanelBoth])
+
   const playerStageStyle = {
-    '--mt-player-safe-left': hotSongsPanelVisible ? getPlayerSafeInset(HOT_SONGS_PANEL_WIDTH) : '0px',
-    '--mt-player-safe-right': chatPanelVisible ? getPlayerSafeInset(CHAT_PANEL_WIDTH) : '0px',
+    '--mt-player-safe-left': hotSongsPanelVisible ? getPlayerSafeInset(resolvedPanelLayout.hotSongs.width) : '0px',
+    '--mt-player-safe-right': chatPanelVisible ? getPlayerSafeInset(resolvedPanelLayout.chat.width) : '0px',
   } as CSSProperties
 
   const openHotSongs = useCallback(() => {
@@ -665,7 +650,8 @@ export default function RoomPage() {
           passwordNeeded ||
           activeVote !== null ||
           hotSongsMobileOpen ||
-          (!showDesktopChat && chatOpen)
+          (!showDesktopChat && chatOpen) ||
+          resizingSidePanel
         }
         onPlay={play}
         onPause={pause}
@@ -681,6 +667,7 @@ export default function RoomPage() {
         <GlobalBackground roomScoped />
         <div
           ref={setStageContainer}
+          data-panel-resizing={resizingSidePanel ? 'true' : undefined}
           className="relative h-dvh w-full overflow-hidden bg-transparent"
           style={playerStageStyle}
         >
@@ -724,7 +711,22 @@ export default function RoomPage() {
 
           <AnimatePresence initial={false}>
             {hotSongsPanelVisible ? (
-              <RoomSidePanel key="hot-songs" side="left" label="热歌榜" width={HOT_SONGS_PANEL_WIDTH}>
+              <RoomSidePanel
+                key="hot-songs"
+                side="left"
+                label="热歌榜"
+                width={resolvedPanelLayout.hotSongs.width}
+                height={resolvedPanelLayout.hotSongs.height}
+                minWidth={resolvedPanelLayout.hotSongs.minWidth}
+                maxWidth={resolvedPanelLayout.hotSongs.maxWidth}
+                minHeight={resolvedPanelLayout.hotSongs.minHeight}
+                maxHeight={resolvedPanelLayout.hotSongs.maxHeight}
+                onResize={handleHotSongsResize}
+                onResetWidth={handleHotSongsResetWidth}
+                onResetHeight={handleHotSongsResetHeight}
+                onResetBoth={handleHotSongsResetBoth}
+                onResizingChange={setResizingSidePanel}
+              >
                 <HotSongsPanel
                   roomId={room?.id ?? ''}
                   onAddTrack={addTrack}
@@ -736,7 +738,22 @@ export default function RoomPage() {
 
           <AnimatePresence initial={false}>
             {chatPanelVisible ? (
-              <RoomSidePanel key="chat" side="right" label="聊天" width={CHAT_PANEL_WIDTH}>
+              <RoomSidePanel
+                key="chat"
+                side="right"
+                label="聊天"
+                width={resolvedPanelLayout.chat.width}
+                height={resolvedPanelLayout.chat.height}
+                minWidth={resolvedPanelLayout.chat.minWidth}
+                maxWidth={resolvedPanelLayout.chat.maxWidth}
+                minHeight={resolvedPanelLayout.chat.minHeight}
+                maxHeight={resolvedPanelLayout.chat.maxHeight}
+                onResize={handleChatResize}
+                onResetWidth={handleChatResetWidth}
+                onResetHeight={handleChatResetHeight}
+                onResetBoth={handleChatResetBoth}
+                onResizingChange={setResizingSidePanel}
+              >
                 <div className="mt-card flex h-full w-full flex-col overflow-hidden rounded-2xl">
                   <ChatPanel onCollapse={() => setChatOpen(false)} />
                 </div>

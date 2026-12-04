@@ -595,6 +595,102 @@ body[data-room-cover-tint='true'] {
     }
   }
 
+  .mt-panel-resize-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    outline: none;
+  }
+
+  .mt-panel-resize-bar {
+    display: block;
+    border-radius: 999px;
+    background-color: rgb(var(--theme-highlight-rgb) / 0%);
+    box-shadow: 0 0 0 0 rgb(var(--theme-highlight-rgb) / 0%);
+    transition:
+      background-color 160ms ease-out,
+      box-shadow 160ms ease-out,
+      transform 160ms ease-out;
+  }
+
+  .mt-panel-resize-bar--vertical {
+    width: 3px;
+    height: 44px;
+  }
+
+  .mt-panel-resize-bar--horizontal {
+    width: 44px;
+    height: 3px;
+  }
+
+  .mt-panel-resize-handle:hover .mt-panel-resize-bar,
+  .mt-panel-resize-handle:focus-visible .mt-panel-resize-bar {
+    background-color: rgb(var(--theme-highlight-rgb) / 62%);
+    box-shadow: 0 0 12px rgb(var(--theme-highlight-rgb) / 42%);
+  }
+
+  .mt-panel-resize-handle[data-active='true'] .mt-panel-resize-bar {
+    background-color: rgb(var(--theme-highlight-rgb) / 92%);
+    box-shadow: 0 0 16px rgb(var(--theme-highlight-rgb) / 65%);
+  }
+
+  .mt-panel-resize-handle--vertical[data-active='true'] .mt-panel-resize-bar--vertical {
+    transform: scaleY(1.35);
+  }
+
+  .mt-panel-resize-handle--horizontal[data-active='true'] .mt-panel-resize-bar--horizontal {
+    transform: scaleX(1.35);
+  }
+
+  .mt-panel-resize-corner {
+    display: block;
+    width: 12px;
+    height: 12px;
+    border-color: rgb(var(--theme-highlight-rgb) / 0%);
+    transition:
+      border-color 160ms ease-out,
+      filter 160ms ease-out,
+      transform 160ms ease-out;
+  }
+
+  .mt-panel-resize-corner--br {
+    border-right: 2px solid;
+    border-bottom: 2px solid;
+    border-bottom-right-radius: 10px;
+  }
+
+  .mt-panel-resize-corner--bl {
+    border-left: 2px solid;
+    border-bottom: 2px solid;
+    border-bottom-left-radius: 10px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .mt-room-side-panel:hover .mt-panel-resize-corner {
+      border-color: rgb(var(--theme-highlight-rgb) / 28%);
+    }
+  }
+
+  .mt-panel-resize-handle--corner:hover .mt-panel-resize-corner,
+  .mt-panel-resize-handle--corner:focus-visible .mt-panel-resize-corner {
+    border-color: rgb(var(--theme-highlight-rgb) / 72%);
+    filter: drop-shadow(0 0 6px rgb(var(--theme-highlight-rgb) / 48%));
+  }
+
+  .mt-panel-resize-handle--corner[data-active='true'] .mt-panel-resize-corner {
+    border-color: rgb(var(--theme-highlight-rgb) / 96%);
+    filter: drop-shadow(0 0 10px rgb(var(--theme-highlight-rgb) / 70%));
+    transform: scale(1.08);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mt-panel-resize-bar,
+    .mt-panel-resize-corner {
+      transition-duration: 0.01ms;
+      transform: none;
+    }
+  }
+
   /* Homepage surfaces use a lighter glass treatment so the shared background remains visible. */
   .mt-home-page .mt-card,
   .mt-home-page .mt-card-strong {
@@ -1270,6 +1366,15 @@ body[data-room-cover-tint='true'] {
     .mt-player-view-toggle {
       transition-duration: 0.01ms;
     }
+  }
+
+  [data-panel-resizing='true'] .mt-player-content,
+  [data-panel-resizing='true'] .mt-player-view-toggle,
+  [data-panel-resizing='true'] .mt-mineradio-mode-menu,
+  [data-panel-resizing='true'] .mt-mineradio-settings,
+  [data-panel-resizing='true'] .folia-visibility-toggle,
+  [data-panel-resizing='true'] .folia-queue-island {
+    transition-duration: 0ms;
   }
 
   /* 过渡提示：交叉淡化时进度条本体随出歌节拍缓慢呼吸，下垫一层很淡的呼吸柔光，
