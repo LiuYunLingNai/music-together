@@ -14,11 +14,11 @@ Docker 容器 (:3001)
 
 ## CI/CD 流程
 
-1. **Pull Request / push** → 安装冻结依赖、运行服务端与 Vitest 测试、shared/client 类型检查、lint、完整构建和生产依赖审计
-2. **仅 main push 且验证通过** → 构建 Docker 镜像并推送到 GHCR（`ghcr.io`）
+1. **面向 main 的 PR、main 推送或手动运行** → 按锁文件审计生产依赖，冻结安装，运行服务端和 Vitest 测试，构建四个工作区包并检查客户端 lint。各包的构建脚本均执行 TypeScript 类型检查。pnpm 版本由根目录 `package.json` 的 `packageManager` 指定。
+2. **仅 main 推送或在 main 手动运行且验证通过** → 构建 Docker 镜像并推送到 GHCR（`ghcr.io`），同时更新 `latest` 和提交 SHA 标签。
 3. **服务器上** Watchtower 每 5 分钟检查镜像更新 → 自动拉取并重启容器
 
-日常发布使用自带的 `GITHUB_TOKEN`，镜像带 `org.opencontainers.image.source` 标签，关联到发布仓库。删除后同名重建仓库时，旧 GHCR 包可能成为未关联包，导致新仓库报 `permission_denied: write_package`；需要恢复包的仓库关联及 Actions 写入权限。重建恢复期间可临时配置 `GHCR_REBUILD_TOKEN`（账号拥有包写入权限），完成一次带来源标签的发布后删除该 Secret，再核验 `GITHUB_TOKEN` 能独立发布；不把个人令牌写入代码。
+发布任务使用 GitHub 自动签发的 `GITHUB_TOKEN`，仅该任务申请 `packages: write`。镜像带 `org.opencontainers.image.source` 标签。若登录 GHCR 成功但推送报 `permission_denied: write_package`，在镜像包设置中检查关联仓库和 Manage Actions access，确认当前仓库有写入权限。同名重建仓库后尤其需要核对。
 
 ## Docker 多阶段构建
 

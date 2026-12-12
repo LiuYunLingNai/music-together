@@ -8,6 +8,7 @@ const testDataDir = mkdtempSync(path.join(tmpdir(), 'music-together-offline-memb
 process.env.DATABASE_URL = `file:${path.join(testDataDir, 'test.db')}`
 
 const roomService = await import('../src/services/roomService.js')
+const { clearAllTimers } = await import('../src/services/roomLifecycleService.js')
 const { db } = await import('../src/repositories/database.js')
 const { InMemoryRoomRepository, roomRepo } = await import('../src/repositories/roomRepository.js')
 const { userRepo } = await import('../src/repositories/userRepository.js')
@@ -21,6 +22,7 @@ for (const accountId of ['member-id', 'member-role-id', 'member-empty-id']) {
 }
 
 after(() => {
+  clearAllTimers()
   db.close()
   rmSync(testDataDir, { recursive: true, force: true })
 })
