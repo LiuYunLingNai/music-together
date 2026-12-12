@@ -33,6 +33,7 @@ interface Session {
   earlyFinal?: { sample: ListeningSample; at: number; wallAt: number }
   environment?: ListeningEnvironment
   startedAt?: number
+  startPositionMs?: number
   startRequested: boolean
   startPromise?: Promise<boolean>
   reconnectTimer?: NodeJS.Timeout
@@ -299,6 +300,7 @@ export class KugouListeningSessions {
     }
     if (!session.startedAt) {
       session.startedAt = this.wallNow()
+      session.startPositionMs = sample.positionMs
       session.environment = sample.environment
     }
     session.lastObserved = {
@@ -643,7 +645,7 @@ export class KugouListeningSessions {
         title: session.binding.title,
         durationMs: session.binding.durationMs,
         cookie,
-        positionMs: session.previous?.sample.positionMs ?? 0,
+        positionMs: session.startPositionMs!,
         startedAt: session.startedAt,
         environment: session.environment,
         stillAuthorized: session.binding.stillAuthorized,

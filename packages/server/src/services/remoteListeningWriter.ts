@@ -105,6 +105,23 @@ const START_PATH = '/v1/kugou/start'
 const FINISH_PATH = '/v1/kugou/finish'
 const SESSION_TTL_MS = 6 * 60 * 60 * 1_000
 const MAX_RESPONSE_BYTES = 64 * 1_024
+const adapterCodes = new Set([
+  'AUTHENTICATION_FAILED', 'REQUEST_EXPIRED', 'REQUEST_REPLAYED', 'REQUEST_TOO_LARGE', 'REQUEST_FAILED',
+  'ACCOUNT_IN_FLIGHT', 'ACCOUNT_RATE_LIMITED', 'SESSION_NOT_FOUND', 'SESSION_NOT_FINISHABLE',
+  'START_FIELDS_INVALID', 'START_TIME_INVALID', 'START_ADAPTER_FAILED', 'START_UPSTREAM_FAILED', 'START_REJECTED',
+  'FINISH_FIELDS_INVALID', 'FINISH_TIME_INVALID', 'FINISH_BINDING_MISMATCH', 'FINISH_ADAPTER_FAILED',
+  'FINISH_UPSTREAM_FAILED', 'FINISH_REJECTED', 'STATISTICS_REJECTED', 'TOKEN_BINDING_MISMATCH',
+  'TOKEN_CONTEXT_INVALID', 'TOKEN_EXPIRED',
+])
+
+function reportFailure(stage: 'config' | 'start' | 'finish', errorCode: string, httpStatus?: number) {
+  logger.warn('酷狗听歌时长上报未完成', {
+    event: 'player.remote_listening_report_failed',
+    stage,
+    errorCode,
+    httpStatus,
+  })
+}
 
 function endpoint(baseUrl: string, path: string): URL {
   const base = new URL(baseUrl)
@@ -176,7 +193,7 @@ export class HttpRemoteListeningWriter implements RemoteListeningWriter {
       this.adapterUrlValid &&
       this.options.instanceId &&
       this.options.instanceSecret &&
-      this.publicKey,
+      this.publicKey?.asymmetricKeyType === 'rsa',
     )
   }
 
@@ -206,8 +223,8 @@ export class HttpRemoteListeningWriter implements RemoteListeningWriter {
         environment: listen.environment,
         cookie: this.encryptCookie(listen.cookie),
       })
-      const response = await this.send(START_PATH, body, controller.signal, allowed)
-      if (!response || !allowed() || !acceptedStart(response)) {
+      const response = await this.send(START_PATH, body, controller.signal, allowed, acceptedStart)
+      if (!response || !allowed()) {
         controller.abort()
         return false
       }
@@ -220,6 +237,7 @@ export class HttpRemoteListeningWriter implements RemoteListeningWriter {
       return true
     } catch {
       controller.abort()
+      if (listen.stillAuthorized()) reportFailure('start', 'PREPARATION_FAILED')
       return false
     }
   }
@@ -235,8 +253,10 @@ export class HttpRemoteListeningWriter implements RemoteListeningWriter {
         listen.endedAt < listen.startedAt ||
         listen.endedAt - listen.startedAt < actualMs ||
         pending.expiresAt <= Date.now()
-      )
+      ) {
+        reportFailure('finish', pending.expiresAt <= Date.now() ? 'TOKEN_EXPIRED' : 'INVALID_PLAYBACK_TIME')
         return
+      }
       const body = JSON.stringify({
         schemaVersion: 1,
         sessionId: listen.sessionId,
@@ -254,19 +274,15 @@ export class HttpRemoteListeningWriter implements RemoteListeningWriter {
           durationMs: listen.next.durationMs,
         },
       })
-      const response = await this.send(FINISH_PATH, body, pending.controller.signal, () => pending.stillAuthorized())
-      if (!response || !pending.stillAuthorized() || !acceptedFinish(response)) return
+      const response = await this.send(FINISH_PATH, body, pending.controller.signal, pending.stillAuthorized, acceptedFinish)
+      if (!response || !pending.stillAuthorized()) return
       logger.info('远程听歌时长适配器已确认请求', {
         event: 'player.remote_listening_report',
         outcome: 'accepted',
         gradeSynced: false,
       })
-    } catch (error) {
-      if (!pending.stillAuthorized()) return
-      logger.warn('远程听歌时长适配器请求失败', {
-        event: 'player.remote_listening_report_failed',
-        errorCode: error instanceof Error ? error.name.slice(0, 64) : 'UnknownError',
-      })
+    } catch {
+      if (pending.stillAuthorized()) reportFailure('finish', 'PREPARATION_FAILED')
     } finally {
       if (this.starts.peek(listen.sessionId) === pending) this.cancel(listen.sessionId)
     }
@@ -299,12 +315,13 @@ export class HttpRemoteListeningWriter implements RemoteListeningWriter {
     }
   }
 
-  private async send(
+  private async send<T>(
     path: string,
     body: string,
     controllerSignal: AbortSignal,
     allowed: () => boolean,
-  ): Promise<unknown> {
+    accepted: (value: unknown) => value is T,
+  ): Promise<T | null> {
     if (!allowed()) return null
     const timestamp = String(Math.floor(Date.now() / 1_000))
     const nonce = randomBytes(18).toString('base64url')
@@ -313,37 +330,47 @@ export class HttpRemoteListeningWriter implements RemoteListeningWriter {
     const signature = createHmac('sha256', this.options.instanceSecret).update(canonical).digest('hex')
     const timeoutSignal = AbortSignal.timeout(this.options.timeoutMs)
     const signal = AbortSignal.any([controllerSignal, timeoutSignal])
-    const response = await this.fetcher(endpoint(this.options.url, path), {
-      method: 'POST',
-      redirect: 'error',
-      signal,
-      headers: {
-        'content-type': 'application/json',
-        'x-mt-instance': this.options.instanceId,
-        'x-mt-timestamp': timestamp,
-        'x-mt-nonce': nonce,
-        'x-mt-signature': signature,
-      },
-      body,
-    })
-    if (!response.ok || !allowed()) return null
-    const text = await response.text()
-    if (text.length > MAX_RESPONSE_BYTES) return null
+    const stage = path === START_PATH ? 'start' : 'finish'
     try {
-      return JSON.parse(text) as unknown
+      const response = await this.fetcher(endpoint(this.options.url, path), {
+        method: 'POST',
+        redirect: 'error',
+        signal,
+        headers: {
+          'content-type': 'application/json',
+          'x-mt-instance': this.options.instanceId,
+          'x-mt-timestamp': timestamp,
+          'x-mt-nonce': nonce,
+          'x-mt-signature': signature,
+        },
+        body,
+      })
+      const text = await response.text()
+      if (controllerSignal.aborted || !allowed()) return null
+      let result: unknown
+      try {
+        if (text.length <= MAX_RESPONSE_BYTES) result = JSON.parse(text)
+      } catch {
+        result = null
+      }
+      if (response.ok && accepted(result)) return result
+      const code = responseRecord(result)?.code
+      const known = typeof code === 'string' ? code.split(':', 1)[0] : undefined
+      const fallback = response.ok ? 'INVALID_RECEIPT' : 'HTTP_ERROR'
+      reportFailure(stage, known && adapterCodes.has(known) ? known : fallback, response.status)
     } catch {
-      return null
+      if (!controllerSignal.aborted && allowed()) {
+        reportFailure(stage, timeoutSignal.aborted ? 'TIMEOUT' : 'NETWORK_ERROR')
+      }
     }
+    return null
   }
 }
 
 const configured = config.kugouReportAdapter
-export const remoteListeningWriter = configured.enabled
-  ? new HttpRemoteListeningWriter({
-      url: configured.url,
-      instanceId: configured.instanceId,
-      instanceSecret: configured.instanceSecret,
-      cookiePublicKey: configured.cookiePublicKey,
-      timeoutMs: configured.timeoutMs,
-    })
-  : undefined
+const writer = configured.enabled ? new HttpRemoteListeningWriter(configured) : undefined
+export const remoteListeningWriter = writer?.available ? writer : undefined
+const hasConfig = configured.url || configured.instanceId || configured.instanceSecret || configured.cookiePublicKey
+if (!remoteListeningWriter && hasConfig) {
+  reportFailure('config', configured.enabled ? 'INVALID_URL_OR_RSA_KEY' : 'INCOMPLETE_CONFIG')
+}

@@ -48,6 +48,7 @@ interface Observer {
   duration: number
   lastAt: number
   lastPos: number
+  lastWallAt: number
 }
 interface Track extends SoloBinding {
   id: string
@@ -166,6 +167,7 @@ export class SoloListeningService {
         duration: msg.durationMs,
         lastAt: at,
         lastPos: msg.positionMs,
+        lastWallAt: this.wallNow(),
       }
       track.candidates.set(socket, o)
     }
@@ -179,20 +181,21 @@ export class SoloListeningService {
     if (msg.segment !== o.segment || (!track.chosen && o.lastAt < (this.through.get(track.accountId) ?? -Infinity)))
       o.clock.interrupt()
     const before = o.clock.totalMs
+    const startedAt = o.lastWallAt
+    const startPosition = o.lastPos
     o.clock.sample(at, msg.positionMs)
     o.segment = msg.segment
     o.lastAt = at
     o.lastPos = msg.positionMs
+    o.lastWallAt = this.wallNow()
     if (o.clock.totalMs === before) return
     if (!track.chosen) {
       if (!track.authorized()) return this.clear(room)
       track.chosen = socket
       track.candidates = new Map([[socket, o]])
       this.accounts.set(track.accountId, track)
-      if (!track.startPromise) this.beginStart(track, socket, msg.environment, msg.positionMs)
-    } else if (!track.startPromise) {
-      this.beginStart(track, socket, msg.environment, msg.positionMs)
     }
+    if (!track.startPromise) this.beginStart(track, socket, msg.environment, startPosition, startedAt)
     track.lastProgress = at
     this.through.set(track.accountId, at)
   }
@@ -293,8 +296,7 @@ export class SoloListeningService {
     })
   }
 
-  private beginStart(track: Track, socket: string, environment: ListeningEnvironment, positionMs: number): void {
-    const startedAt = this.wallNow()
+  private beginStart(track: Track, socket: string, environment: ListeningEnvironment, positionMs: number, startedAt: number): void {
     track.startedAt = startedAt
     track.environment = environment
     track.startPromise = Promise.resolve(

@@ -27,7 +27,7 @@ import {
   parseBilibiliStreamId,
   resolveBilibiliVideoId,
 } from './bilibiliInput.js'
-import { collectKugouV6Goods, getKugouRecording, kugouRecording, kugouProviderQualityToAudioQuality, selectKugouV6Good, type KugouRecording } from './kugouAudioQuality.js'
+import { collectKugouV6Goods, getKugouRecording, getKugouV5Recording, kugouRecording, kugouProviderQualityToAudioQuality, selectKugouV6Good, type KugouRecording } from './kugouAudioQuality.js'
 import { registerKugouEncryptedAudio, type KugouDecryptedFormat } from './kugouEncryptedAudio.js'
 import { registerIssuedKugouAudio, registerKugouProxyRequiredAudio } from './kugouAudioProxy.js'
 import { parseCookieString } from '../utils/cookieUtils.js'
@@ -1631,6 +1631,13 @@ class MusicProvider {
       // be the official anonymous sentinel. A locally generated random dfid is
       // rejected with error 20028 (device verification required).
       const dfid = cookieObj['dfid'] || cookieObj['kg_dfid'] || '-'
+      const reportDevice = {
+        mid,
+        uuid: reportUuid,
+        dfid,
+        ...(cookieObj['q36'] ? { q36: cookieObj['q36'] } : {}),
+        ...(cookieObj['kg_devid'] ? { kgDevid: cookieObj['kg_devid'] } : {}),
+      }
       const clienttime = Math.floor(Date.now() / 1000)
       const numericUserId = Number(userid || 0)
 
@@ -1774,13 +1781,7 @@ class MusicProvider {
               return {
                 url: playUrl,
                 [kugouRecording]: !concept && token && !encrypted
-                  ? getKugouRecording(userid, songInfo?.album_audio_id, selected, {
-                    mid,
-                    uuid: reportUuid,
-                    dfid,
-                    ...(cookieObj['q36'] ? { q36: cookieObj['q36'] } : {}),
-                    ...(cookieObj['kg_devid'] ? { kgDevid: cookieObj['kg_devid'] } : {}),
-                  }) : undefined,
+                  ? getKugouRecording(userid, songInfo?.album_audio_id, selected, reportDevice) : undefined,
                 actualBitrate: selected.bitrate,
                 actualQuality,
                 providerFormat: `${selected.quality}/${streamFormat}${encrypted ? ' (QMC2)' : ''}`,
@@ -1910,7 +1911,8 @@ class MusicProvider {
           continue
         }
 
-        const actualBitrate = normalizeBitrate(response.bitrate ?? response.bitRate) ?? selected.actualBitrate
+        const reportedBitrate = normalizeBitrate(response.bitrate ?? response.bitRate)
+        const actualBitrate = reportedBitrate ?? selected.actualBitrate
         if (concept) registerKugouProxyRequiredAudio(playUrl)
         logger.debug('酷狗播放地址解析成功', {
           source: concept ? 'kugou_concept' : 'kugou',
@@ -1919,7 +1921,14 @@ class MusicProvider {
           actualQuality: selected.actualQuality,
           actualBitrate,
         })
-        return { url: playUrl, actualBitrate, actualQuality: selected.actualQuality }
+        return {
+          url: playUrl,
+          actualBitrate,
+          actualQuality: selected.actualQuality,
+          [kugouRecording]: !concept && token
+            ? getKugouV5Recording(userid, songInfo?.album_audio_id, selected.hash, response, playUrl, reportedBitrate, reportDevice)
+            : undefined,
+        }
       }
 
       markStreamFailure(sink, lastFailure)

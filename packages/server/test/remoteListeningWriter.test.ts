@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHash, createHmac, generateKeyPairSync } from 'node:crypto'
 import { HttpRemoteListeningWriter, type RemoteAdapterConfig } from '../src/services/remoteListeningWriter.js'
+import { logger } from '../src/utils/logger.js'
 
 const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2_048 })
 const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
@@ -167,7 +168,28 @@ test('withdrawal suppresses the pending completion even when the transport retur
   writer.cancel(sessionId)
 })
 
-test('adapter timeouts fail closed without retaining a finish session', async () => {
+test('diagnostics distinguish rejection from invalid receipts without exposing response data', async (t) => {
+  const warnings = t.mock.method(logger, 'warn', () => {})
+  const writer = new HttpRemoteListeningWriter(config(), async () =>
+    Response.json({ code: 'AUTHENTICATION_FAILED:private', detail: 'private' }, { status: 401 }),
+  )
+  assert.equal(await writer.start(startInput), false)
+  const other = new HttpRemoteListeningWriter(config(), async (url) =>
+    String(url).endsWith('/start')
+      ? Response.json({ accepted: true, outcome: 'accepted', gradeSynced: false, resumeToken: 'r'.repeat(80), expiresAt: Date.now() + 60_000 })
+      : Response.json({ accepted: false, code: 'PRIVATE_RESPONSE' }),
+  )
+  assert.equal(await other.start(startInput), true)
+  await other.submit(finishInput)
+  const event = 'player.remote_listening_report_failed'
+  assert.deepEqual(warnings.mock.calls.map((call) => call.arguments[1]), [
+    { event, stage: 'start', errorCode: 'AUTHENTICATION_FAILED', httpStatus: 401 },
+    { event, stage: 'finish', errorCode: 'INVALID_RECEIPT', httpStatus: 200 },
+  ])
+})
+
+test('adapter timeouts fail closed without retaining a finish session', async (t) => {
+  const warnings = t.mock.method(logger, 'warn', () => {})
   let calls = 0
   const writer = new HttpRemoteListeningWriter(config({ timeoutMs: 20 }), async (_input, init) => {
     calls += 1
@@ -182,6 +204,7 @@ test('adapter timeouts fail closed without retaining a finish session', async ()
     clearTimeout(keepEventLoopAlive)
   }
   assert.equal(calls, 1)
+  assert.equal(warnings.mock.calls[0]?.arguments[1]?.errorCode, 'TIMEOUT')
   await writer.submit(finishInput)
   assert.equal(calls, 1)
 })

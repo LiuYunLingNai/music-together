@@ -123,6 +123,7 @@ test('credits two real 30s segments once; pause, forward seek and a second socke
   await h.final(105_000, 1, 'second-socket')
   assert.equal(h.writes.length, 0)
   await Promise.all([h.final(105_000, 1), h.final(105_000, 1)])
+  assert.equal(h.starts[0].positionMs, 0)
   assert.equal(h.writes.length, 1)
   assert.equal(h.writes[0].netPlayedMs, 60_000)
   assert.equal(h.writes[0].finalPositionMs, 105_000)
@@ -586,8 +587,10 @@ test('a verified transition start and settlement reach the ordinary writer exact
   await new Promise<void>((resolve) => setImmediate(resolve))
   assert.equal(h.starts.length, 1)
   assert.equal(h.starts[0].recording.albumAudioId, '22')
+  assert.equal(h.starts[0].positionMs, 0)
   assert.equal(h.writes.length, 1)
   assert.equal(h.writes[0].netPlayedMs, 40_000)
+  assert.equal(h.writes[0].endedAt - h.starts[0].startedAt, 40_000)
   assert.equal(h.writes[0].next.recording.albumAudioId, '44')
 })
 

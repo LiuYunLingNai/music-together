@@ -38,11 +38,7 @@ export function useKugouListeningObservation(
       let attached: HTMLMediaElement | undefined
       let attachedSoundId: number | undefined
       let terminalSent = false
-      const initialTrack = usePlayerStore.getState().currentTrack
-      const expectedSrc =
-        initialTrack?.source === 'kugou' && initialTrack.id === request.trackId
-          ? new URL(playbackUrlFor(initialTrack, request.streamUrl), location.href).href
-          : undefined
+      let expectedSrc: string | undefined
       const interrupt = () => {
         segment++
       }
@@ -57,6 +53,19 @@ export function useKugouListeningObservation(
         interrupt()
       }
       const sample = (final = false) => {
+        // 采样邀请先于 PLAYER_PLAY 到达，等新曲就绪后绑定，末次采样沿用旧节点。
+        const { currentTrack, volume } = usePlayerStore.getState()
+        if (!final) {
+          if (
+            currentTrack?.source !== 'kugou' ||
+            currentTrack.id !== request.trackId ||
+            currentTrack.streamUrl !== request.streamUrl
+          ) {
+            interrupt()
+            return
+          }
+          expectedSrc ??= new URL(playbackUrlFor(currentTrack, request.streamUrl), location.href).href
+        }
         const howl = howlRef.current
         const id = final ? attachedSoundId : soundIdRef.current
         const sound = (howl as { _sounds?: { _id: number; _node?: HTMLMediaElement }[] } | null)?._sounds?.find(
@@ -80,7 +89,6 @@ export function useKugouListeningObservation(
           return
         }
         if (!final) {
-          const { currentTrack, volume } = usePlayerStore.getState()
           const room = useRoomStore.getState().room
           if (
             !howl?.playing(id) ||
@@ -88,9 +96,6 @@ export function useKugouListeningObservation(
             useSleepTimerStore.getState().localHold ||
             !room?.playState.isPlaying ||
             room.automixEnabled ||
-            currentTrack?.source !== 'kugou' ||
-            currentTrack.id !== request.trackId ||
-            currentTrack.streamUrl !== request.streamUrl ||
             node.paused ||
             node.ended ||
             node.muted ||

@@ -1,6 +1,6 @@
 import { EVENTS, type AudioQuality, type LocalListeningSource } from '@music-together/shared'
 import type { TypedServer, TypedSocket } from '../middleware/types.js'
-import { kugouRecording, type KugouRecording } from './kugouAudioQuality.js'
+import type { KugouRecording } from './kugouAudioQuality.js'
 import { kugouListening } from './kugouListeningSession.js'
 import type { RoomData } from '../repositories/types.js'
 import { roomRepo } from '../repositories/roomRepository.js'
@@ -44,17 +44,41 @@ const sessions = new Map<string, ListeningSession>()
 const lastSentAt = new Map<string, number>()
 const sentTimes = new Map<string, number[]>()
 const inFlight = new Set<string>()
-const lastKugouRecoveryAttempt = new Map<string, number>()
+
+type StreamOwner = { id: string; version: string }
+interface KugouStream {
+  trackId: string
+  streamUrl: string
+  recording: KugouRecording
+  owner: StreamOwner
+}
+const streams = new WeakMap<RoomData, KugouStream>()
+
+export function rememberKugouStream(room: RoomData, recording?: KugouRecording, owner?: StreamOwner): void {
+  const track = room.currentTrack
+  if (!kugouListening.available || track?.source !== 'kugou' || !track.streamUrl || !owner || !recording) {
+    streams.delete(room)
+    return
+  }
+  streams.set(room, { trackId: track.id, streamUrl: track.streamUrl, recording, owner })
+}
 
 export function beginKugouListeningReport(
   io: TypedServer,
   room: RoomData,
   recording?: KugouRecording,
-  owner?: { id: string; version: string },
+  owner?: StreamOwner,
   transitionPlanned = false,
 ): void {
   if (!kugouListening.available) return
   const track = room.currentTrack
+  rememberKugouStream(room, recording, owner)
+  if (track?.source === 'kugou' && owner && !recording && authService.isListeningReportEnabled(owner.id, 'kugou')) {
+    logger.warn('酷狗取流缺少可核对的文件信息，跳过本曲上报', {
+      event: 'player.remote_listening_report_skipped',
+      errorCode: 'RECORDING_UNAVAILABLE',
+    })
+  }
   const source =
     track?.source === 'kugou' &&
     recording &&
@@ -128,14 +152,20 @@ export function beginKugouListeningReport(
                 cancel: (sessionId) => kugouListening.cancelSolo(sessionId),
                 settled: (context) => {
                   if (!authorized()) return
-                  sockets
+                  io.getSocketsInRoom(room.id)
                     .find((s) => s.id === context.socketId)
                     ?.emit(EVENTS.PLAYER_SOLO_SETTLED, {
                       sessionId: context.sessionId,
                       trackId: context.trackId,
                       milliseconds: context.milliseconds,
                     })
-                  if (!context.next) return
+                  if (!context.next) {
+                    logger.debug('酷狗独播计时没有可绑定的下一首', {
+                      event: 'player.remote_listening_report_skipped',
+                      errorCode: 'NO_ELIGIBLE_NEXT',
+                    })
+                    return
+                  }
                   void kugouListening
                     .settleSolo({
                       ...source,
@@ -205,31 +235,17 @@ export async function reconnectKugouListeningReport(
     return
   }
   if (kugouListening.hasSession(room.id)) return
-  const auth = authService.getBestAuth('kugou', room.id)
+  const stream = streams.get(room)
   if (
-    !auth ||
-    auth.userId !== socket.data.identityUserId ||
-    !room.users.some((user) => user.id === auth.userId) ||
-    !authService.isListeningReportEnabled(auth.userId, 'kugou')
+    !stream ||
+    stream.trackId !== track.id ||
+    stream.streamUrl !== track.streamUrl ||
+    stream.owner.id !== socket.data.identityUserId ||
+    !room.users.some((user) => user.id === stream.owner.id) ||
+    !authService.canReportKugouListen(stream.owner.id, room.id, stream.recording.accountId, stream.owner.version)
   )
     return
-  const now = Date.now()
-  if (now - (lastKugouRecoveryAttempt.get(room.id) ?? 0) < 15_000) return
-  lastKugouRecoveryAttempt.set(room.id, now)
-  const resolution = await musicProvider.getStreamInfo(
-    'kugou',
-    track.urlId,
-    room.audioQuality,
-    auth.cookie,
-    false,
-    auth.vipType,
-  )
-  if (!resolution?.[kugouRecording] || roomRepo.get(room.id)?.currentTrack?.id !== track.id) return
-  const owner = {
-    id: auth.userId,
-    version: authService.getAuthorizationVersion(auth.userId, 'kugou', room.id),
-  }
-  beginKugouListeningReport(io, room, resolution[kugouRecording], owner, room.automixEnabled)
+  beginKugouListeningReport(io, room, stream.recording, stream.owner, room.automixEnabled)
 }
 
 function reconnectRecoveredKugouSession(

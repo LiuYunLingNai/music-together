@@ -1,5 +1,5 @@
 import type { AudioQuality } from '@music-together/shared'
-import { normalizeKugouAudioUrl } from './kugouAudioUrl.js'
+import { isKugouEncryptedAudioUrl, normalizeKugouAudioUrl } from './kugouAudioUrl.js'
 
 export type KugouProviderQuality =
   | '128'
@@ -68,7 +68,7 @@ export const kugouRecording = Symbol('kugouRecording')
 export function getKugouRecording(
   accountId: string,
   albumAudioId: unknown,
-  selected: SelectedKugouV6Good,
+  selected: Pick<SelectedKugouV6Good, 'hash' | 'plainUrl' | 'fileSize' | 'bitrate'>,
   device: KugouOrdinaryDevice,
 ): KugouRecording | undefined {
   const id = typeof albumAudioId === 'number' && Number.isSafeInteger(albumAudioId)
@@ -89,6 +89,27 @@ export function getKugouRecording(
     bitrateKbps: selected.bitrate,
     device: { ...device, uuid: device.uuid.toLowerCase() },
   }
+}
+
+export function getKugouV5Recording(
+  accountId: string,
+  albumAudioId: unknown,
+  requestedHash: string,
+  response: Record<string, unknown>,
+  plainUrl: string,
+  bitrate: number | null,
+  device: KugouOrdinaryDevice,
+): KugouRecording | undefined {
+  const hash = String(response.hash ?? '')
+  if (
+    response.status !== 1 ||
+    hash.toLowerCase() !== requestedHash.toLowerCase() ||
+    !/^(mp3|flac|ogg|m4a|aac)$/i.test(String(response.extName ?? '')) ||
+    isKugouEncryptedAudioUrl(plainUrl)
+  ) return undefined
+  return getKugouRecording(accountId, albumAudioId, {
+    hash, plainUrl, bitrate, fileSize: Number(response.fileSize ?? response.filesize),
+  }, device)
 }
 
 const TECHNICAL_STEREO_QUALITIES = new Set<KugouProviderQuality>([

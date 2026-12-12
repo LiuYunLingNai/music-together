@@ -78,7 +78,10 @@ it('observes only the invited live sound and breaks continuity across short seek
     )
     vi.advanceTimersByTime(5_000)
     expect(socket.emit).not.toHaveBeenCalled()
+    usePlayerStore.setState({ currentTrack: { ...track, id: 'outgoing' } })
     byEvent.get(EVENTS.PLAYER_LISTENING_OBSERVE)!(request)
+    expect(socket.emit).not.toHaveBeenCalled()
+    usePlayerStore.setState({ currentTrack: track })
     media.currentTime = 1
     vi.advanceTimersByTime(1_000)
     const [event, first] = socket.emit.mock.lastCall!

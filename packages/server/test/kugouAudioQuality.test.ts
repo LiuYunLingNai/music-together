@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   collectKugouV6Goods,
   getKugouRecording,
+  getKugouV5Recording,
   kugouRecording,
   kugouProviderQualityToAudioQuality,
   selectKugouV6Good,
@@ -57,6 +58,19 @@ test('binds the selected full rendition; never substitutes a file hash or qualit
     }],
   })
   assert.equal(getKugouRecording('22', 17, selected320, device)?.bitrateKbps, 320)
+})
+
+test('binds a v5 fallback only to its matching plain file and measured bitrate', () => {
+  const hash = 'a'.repeat(32)
+  const device = { mid: '33', uuid: '21'.padStart(32, '0'), dfid: '-' }
+  const response = { status: 1, hash: hash.toUpperCase(), fileSize: 8_000_001, extName: 'mp3' }
+  const bind = (patch: Record<string, unknown>, bitrate: number | null = 320) =>
+    getKugouV5Recording('22', '17', hash, { ...response, ...patch }, 'https://cdn.test/full.mp3', bitrate, device)
+  assert.equal(bind({})?.fileSizeBytes, response.fileSize)
+  for (const patch of [{ status: 0 }, { hash: 'f'.repeat(32) }, { extName: 'mgg' }, { fileSize: undefined }]) {
+    assert.equal(bind(patch), undefined)
+  }
+  assert.equal(bind({}, null), undefined)
 })
 
 test('keeps usable plain and encrypted v6 goods and filters unavailable trackers', () => {

@@ -46,6 +46,14 @@ Docker 容器 (:3001)
 
 适配器是独立私有工作区，不连接 Music Together SQLite、Docker 数据卷或 Redis。生产实现需要可事务持久化的非敏感幂等状态；纯无状态函数不能可靠拒绝有效时钟窗口内的重放。
 
+排查时先确认四项配置已传入主服务进程。用同一普通版账号供源，在 Web 前台开启共享和上报，正常出声超过 30 秒，再切到同账号的另一首普通版歌曲。开关下的实听和站内核实秒数只代表本地与服务端计时。
+
+在主服务日志中按以下事件筛选，无需提供账号凭据或请求正文。
+
+- `player.remote_listening_report_skipped` 的 `RECORDING_UNAVAILABLE` 表示本次取流信息不完整。过渡模式下的 `NO_ELIGIBLE_NEXT` 表示没有符合条件的下一首，仅在 debug 级别显示。
+- `player.remote_listening_report_failed` 的 `stage` 标明配置、开始或结束阶段。配置不全或地址、公钥不合规时检查主服务环境变量。`AUTHENTICATION_FAILED` 时检查两侧实例配置，`REQUEST_EXPIRED` 时核对系统时间，`TIMEOUT` 或 `NETWORK_ERROR` 时检查连接和证书。`INVALID_RECEIPT` 表示未取得有效回执。
+- `player.remote_listening_report` 且 `outcome=accepted` 表示适配器接受了结算。平台累计可能延迟更新，需稍后回读账号累计秒数 `d_sec`。结果不明确时不补报。
+
 ## 分析模型权重
 
 实验性功能（高精度拍点、真实分轨）的权重不进 git、不进镜像，也不在服务端保存。客户端第一次打开对应开关时按「加速镜像 → GitHub 官方」直连分块下载（4 MB Range），校验字节数与 sha256 后写入浏览器 Cache Storage；之后同一浏览器不再联网。服务端没有 `/models` 路由，也不占用数据卷。

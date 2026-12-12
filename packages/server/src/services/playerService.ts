@@ -128,6 +128,11 @@ function scheduled(ps: PlayState, roomId: string, scheduleTime?: number): Schedu
 // Audio quality fallback
 // ---------------------------------------------------------------------------
 
+function kugouStreamOwner(source: MusicSource, roomId: string, auth: authService.BestPlatformAuth | null) {
+  if (!kugouListening.available || source !== 'kugou' || !auth) return
+  return { id: auth.userId, version: authService.getAuthorizationVersion(auth.userId, 'kugou', roomId) }
+}
+
 interface ResolvedStreamUrl {
   url: string
   [kugouRecording]?: KugouRecording
@@ -528,9 +533,7 @@ async function _playTrackInRoom(
   if (!resolved.streamUrl) {
     try {
       const platformAuth = authService.getBestAuth(resolved.source, roomId)
-      if (kugouListening.available && resolved.source === 'kugou' && platformAuth) {
-        kugouOwner = { id: platformAuth.userId, version: authService.getAuthorizationVersion(platformAuth.userId, 'kugou', roomId) }
-      }
+      kugouOwner = kugouStreamOwner(resolved.source, roomId, platformAuth)
       const cookie = platformAuth?.cookie
       const resolution = await resolveStreamUrlDetailed(
         resolved.source,
@@ -589,6 +592,7 @@ async function _playTrackInRoom(
               const best = await trackFallbackService.findBestAlternativeTrack(resolved, toSource)
               if (best) {
                 const fallbackAuth = authService.getBestAuth(best.track.source, roomId)
+                const fallbackOwner = kugouStreamOwner(best.track.source, roomId, fallbackAuth)
                 const url2 = await resolveStreamUrl(
                   best.track.source,
                   best.track.urlId,
@@ -598,12 +602,7 @@ async function _playTrackInRoom(
                   fallbackAuth?.vipType ?? 0,
                 )
                 if (url2) {
-                  if (kugouListening.available && best.track.source === 'kugou' && fallbackAuth) {
-                    kugouOwner = {
-                      id: fallbackAuth.userId,
-                      version: authService.getAuthorizationVersion(fallbackAuth.userId, 'kugou', roomId),
-                    }
-                  }
+                  kugouOwner = fallbackOwner
                   const replacement: Track = {
                     ...best.track,
                     id: resolved.id, // keep stable id so queue/current references remain consistent
@@ -1280,6 +1279,7 @@ export function refreshStreamUrlForJoin(roomId: string): Promise<boolean> {
     kugouListening.cancel(roomId)
     try {
       const platformAuth = authService.getBestAuth(track.source, roomId)
+      const owner = kugouStreamOwner(track.source, roomId, platformAuth)
       const refreshed = await resolveStreamUrl(
         track.source,
         track.urlId,
@@ -1307,6 +1307,7 @@ export function refreshStreamUrlForJoin(roomId: string): Promise<boolean> {
         streamFormat: refreshed.streamFormat,
         requiresServerProxy: refreshed.requiresServerProxy,
       }
+      listeningReportService.rememberKugouStream(room, refreshed[kugouRecording], owner)
       logger.info('Refreshed stale stream URL when user joined permanent room', {
         event: 'player.stream_url_refreshed_on_join',
         roomId,
@@ -1370,6 +1371,7 @@ export function refreshCurrentStreamUrl(
   const task = (async (): Promise<Track | null> => {
     try {
       const auth = authService.getBestAuth(track.source, roomId)
+      const owner = kugouStreamOwner(track.source, roomId, auth)
       const quality = options?.degrade
         ? degradeQuality(track.source, room.audioQuality, auth?.vipType ?? 0)
         : room.audioQuality
@@ -1388,6 +1390,7 @@ export function refreshCurrentStreamUrl(
         streamFormat: refreshed.streamFormat,
         requiresServerProxy: refreshed.requiresServerProxy,
       }
+      listeningReportService.rememberKugouStream(room, refreshed[kugouRecording], owner)
       lastManualStreamRefreshOkAt.set(roomId, Date.now())
       logger.info('Refreshed stream URL after playback failure', {
         event: 'player.stream_url_refreshed',
@@ -1429,6 +1432,7 @@ export function retryFailedTrack(
     kugouListening.cancel(roomId)
 
     const auth = authService.getBestAuth(track.source, roomId)
+    const owner = kugouStreamOwner(track.source, roomId, auth)
     const quality = options?.degrade
       ? degradeQuality(track.source, room.audioQuality, auth?.vipType ?? 0)
       : room.audioQuality
@@ -1458,6 +1462,7 @@ export function retryFailedTrack(
       requiresServerProxy: resolution.result.requiresServerProxy,
     }
     room.currentTrack = updated
+    listeningReportService.rememberKugouStream(room, resolution.result[kugouRecording], owner)
     const queueIndex = room.queue.findIndex((item) => item.id === track.id)
     if (queueIndex >= 0) room.queue[queueIndex] = updated
     const scheduleTime = getScheduleTime(roomId)
@@ -1503,6 +1508,7 @@ export function switchCurrentTrackSource(
     }
 
     const auth = authService.getBestAuth(candidate.source, roomId)
+    const owner = kugouStreamOwner(candidate.source, roomId, auth)
     const resolved = await resolveStreamUrl(
       candidate.source,
       candidate.urlId,
@@ -1527,6 +1533,7 @@ export function switchCurrentTrackSource(
 
     kugouListening.cancel(roomId)
     room.currentTrack = replacement
+    listeningReportService.rememberKugouStream(room, resolved[kugouRecording], owner)
     const queueIndex = room.queue.findIndex((track) => track.id === trackId)
     if (queueIndex >= 0) room.queue[queueIndex] = replacement
     roomRepo.persist(roomId)
