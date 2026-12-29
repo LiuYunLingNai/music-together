@@ -2,6 +2,7 @@ package io.github.yueby.musictogether.catalog
 
 import io.github.yueby.musictogether.logging.AppLogger
 import io.github.yueby.musictogether.model.Track
+import io.github.yueby.musictogether.model.queueIdentity
 import io.github.yueby.musictogether.network.MusicTogetherApi
 import io.github.yueby.musictogether.network.ServerAddress
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,7 @@ data class HotSongsState(
     val hasMore: Boolean = false,
     val loaded: Boolean = false,
     val error: String? = null,
+    val loadMoreError: String? = null,
 )
 
 internal class HotSongsCoordinator(
@@ -35,26 +37,46 @@ internal class HotSongsCoordinator(
     private val _state = MutableStateFlow(HotSongsState())
     val state: StateFlow<HotSongsState> = _state.asStateFlow()
     private var job: Job? = null
+    private var loadMoreJob: Job? = null
 
     fun load(source: String = _state.value.source, refresh: Boolean = false) {
         val (server, roomId) = context() ?: return
         val current = _state.value
         if (!refresh && current.roomId == roomId && current.source == source && current.loaded && current.error == null) return
         job?.cancel()
-        _state.value = HotSongsState(roomId = roomId, source = source, loading = true)
+        loadMoreJob?.cancel()
+        _state.value = if (current.roomId == roomId && current.source == source) {
+            current.copy(loading = true, loadingMore = false, error = null, loadMoreError = null)
+        } else {
+            HotSongsState(roomId = roomId, source = source, loading = true)
+        }
         job = scope.launch {
             runCatching { api.hotSongs(server, roomId, source, offset = 0, refresh = refresh) }
                 .onFailure { error ->
                     if (error is CancellationException) throw error
                     AppLogger.warn("HotSongs", "load $source failed: ${error.message}")
-                    _state.update { if (it.source != source) it else it.copy(loading = false, loaded = true, error = error.message ?: "热歌榜加载失败") }
+                    _state.update {
+                        if (it.source != source || it.roomId != roomId) {
+                            it
+                        } else {
+                            it.copy(loading = false, loaded = true, error = error.message ?: "热歌榜加载失败")
+                        }
+                    }
                 }
                 .onSuccess { page ->
                     _state.update {
                         if (it.source != source || it.roomId != roomId) {
                             it
                         } else {
-                            it.copy(name = page.name, tracks = page.tracks, hasMore = page.hasMore, loading = false, loaded = true, error = null)
+                            it.copy(
+                                name = page.name,
+                                tracks = page.tracks.distinctBy { track -> track.queueIdentity() },
+                                hasMore = page.hasMore,
+                                loading = false,
+                                loaded = true,
+                                error = null,
+                                loadMoreError = null,
+                            )
                         }
                     }
                 }
@@ -65,23 +87,30 @@ internal class HotSongsCoordinator(
         val (server, roomId) = context() ?: return
         val current = _state.value
         if (current.loading || current.loadingMore || !current.hasMore || current.roomId != roomId) return
-        _state.update { it.copy(loadingMore = true, error = null) }
+        _state.update { it.copy(loadingMore = true, loadMoreError = null) }
         val source = current.source
-        job = scope.launch {
+        loadMoreJob = scope.launch {
             runCatching { api.hotSongs(server, roomId, source, offset = current.tracks.size, refresh = false) }
                 .onFailure { error ->
                     if (error is CancellationException) throw error
-                    _state.update { if (it.source != source) it else it.copy(loadingMore = false, error = error.message ?: "加载失败") }
+                    _state.update {
+                        if (it.source != source || it.roomId != roomId) {
+                            it
+                        } else {
+                            it.copy(loadingMore = false, loadMoreError = error.message ?: "加载失败")
+                        }
+                    }
                 }
                 .onSuccess { page ->
                     _state.update {
-                        if (it.source != source) {
+                        if (it.source != source || it.roomId != roomId) {
                             it
                         } else {
                             it.copy(
-                                tracks = (it.tracks + page.tracks).distinctBy { track -> "${track.source}:${track.sourceId}:${track.id}" },
+                                tracks = (it.tracks + page.tracks).distinctBy { track -> track.queueIdentity() },
                                 hasMore = page.hasMore,
                                 loadingMore = false,
+                                loadMoreError = null,
                             )
                         }
                     }
@@ -91,6 +120,7 @@ internal class HotSongsCoordinator(
 
     fun reset() {
         job?.cancel()
+        loadMoreJob?.cancel()
         _state.update { HotSongsState(source = it.source) }
     }
 }

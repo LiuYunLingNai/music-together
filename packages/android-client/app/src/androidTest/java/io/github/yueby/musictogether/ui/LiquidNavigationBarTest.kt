@@ -14,6 +14,9 @@ import org.junit.Rule
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import androidx.compose.ui.test.assertIsSelected
 
 class LiquidNavigationBarTest {
     @get:Rule
@@ -41,4 +44,26 @@ class LiquidNavigationBarTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("搜索").assertExists()
     }
+
+    @Test
+    fun miuixGlassNavigation_nullBackdrop_keepsTabsInteractive() {
+        val selected = mutableIntStateOf(0)
+        composeRule.setContent {
+            MiuixTheme {
+                GlassNavigationBar(
+                    items = listOf(
+                        GlassNavigationItem(icon = Lucide.House, label = "首页"),
+                        GlassNavigationItem(icon = Lucide.Search, label = "搜索"),
+                    ),
+                    selectedIndex = selected.intValue,
+                    onSelect = { selected.intValue = it },
+                    backdrop = null,
+                )
+            }
+        }
+        composeRule.onNodeWithText("搜索").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("搜索").assertIsSelected()
+    }
+
 }

@@ -109,8 +109,8 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK 37.0
-        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Install Android SDK 37.2
+        run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
 
       - name: Set up Node for Folia stages
         uses: actions/setup-node@v6
@@ -181,8 +181,8 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK 37.0
-        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Install Android SDK 37.2
+        run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
 
       - name: Set up Node for Folia stages
         uses: actions/setup-node@v6

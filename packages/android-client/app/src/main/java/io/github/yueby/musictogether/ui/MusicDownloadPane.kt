@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,14 +60,10 @@ internal fun MusicDownloadPane(state: AppState, viewModel: MusicTogetherViewMode
     val track = state.room?.currentTrack
     val download = state.musicDownload
     val context = LocalContext.current
-    var pendingQuality by remember(track?.id) { mutableStateOf<String?>(null) }
     var directoryText by remember(state.musicDownloadDirectory) { mutableStateOf(state.musicDownloadDirectory) }
     val resolvedDirectory = remember(directoryText) { resolveMusicDownloadDirectory(directoryText) }
     val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val quality = pendingQuality
-        pendingQuality = null
-        if (granted && quality != null) viewModel.downloadCurrentTrack(quality)
-        else if (!granted) viewModel.reportDownloadStoragePermissionDenied()
+        viewModel.onMusicDownloadPermissionResult(granted)
     }
 
     fun startDownload(quality: String) {
@@ -74,10 +71,21 @@ internal fun MusicDownloadPane(state: AppState, viewModel: MusicTogetherViewMode
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
             PackageManager.PERMISSION_GRANTED
         if (needsLegacyPermission) {
-            pendingQuality = quality
-            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            if (viewModel.requestMusicDownloadPermission(quality)) {
+                storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
         } else {
             viewModel.downloadCurrentTrack(quality)
+        }
+    }
+
+    fun retryIssue(issue: MusicDownloadIssue) {
+        when (issue.retryTarget) {
+            MusicDownloadRetryTarget.Options -> viewModel.loadMusicDownloadOptions()
+            MusicDownloadRetryTarget.Download -> {
+                val quality = issue.quality
+                if (quality != null) startDownload(quality) else viewModel.loadMusicDownloadOptions()
+            }
         }
     }
 
@@ -129,42 +137,54 @@ internal fun MusicDownloadPane(state: AppState, viewModel: MusicTogetherViewMode
             }
         }
 
+        val issues = musicDownloadIssues(download)
+        val awaitingPermission = download.permissionRequest?.awaitingResult == true
         when {
             track == null -> DownloadStatus("暂无正在播放的歌曲")
-            download.trackId != track.id || download.optionsLoading -> DownloadStatus("正在获取可用音质", loading = true)
-            download.optionsError != null -> DownloadStatus(
-                text = download.optionsError,
-                action = viewModel::loadMusicDownloadOptions,
-            )
-            download.options.isEmpty() -> DownloadStatus(
-                text = "当前歌曲暂无可下载音质",
-                action = viewModel::loadMusicDownloadOptions,
-            )
+            download.trackId != track.id || download.optionsLoading -> Column(Modifier.fillMaxSize()) {
+                DownloadStatus("正在获取可用音质", loading = true, modifier = Modifier.weight(1f))
+                DownloadIssueList(issues, enabled = download.downloadingQuality == null && !awaitingPermission, onRetry = ::retryIssue)
+            }
+            download.optionsError != null -> Column(Modifier.fillMaxSize()) {
+                DownloadStatus(
+                    text = download.optionsError,
+                    actionLabel = "重试获取音质",
+                    action = viewModel::loadMusicDownloadOptions,
+                    modifier = Modifier.weight(1f),
+                )
+                DownloadIssueList(issues, enabled = download.downloadingQuality == null && !awaitingPermission, onRetry = ::retryIssue)
+            }
+            download.options.isEmpty() -> Column(Modifier.fillMaxSize()) {
+                DownloadStatus(
+                    text = "当前歌曲暂无可下载音质",
+                    actionLabel = "刷新音质",
+                    action = viewModel::loadMusicDownloadOptions,
+                    modifier = Modifier.weight(1f),
+                )
+                DownloadIssueList(issues, enabled = download.downloadingQuality == null && !awaitingPermission, onRetry = ::retryIssue)
+            }
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
-                download.downloadError?.let { error ->
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Lucide.CircleAlert,
-                                contentDescription = null,
-                                tint = MiuixTheme.colorScheme.error,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(error, color = MiuixTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                        }
+                if (awaitingPermission) {
+                    item(key = "permission-waiting") {
+                        Text(
+                            "正在等待存储权限授权，完成后将开始下载…",
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = MiuixTheme.textStyles.body2,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
                     }
+                }
+                item(key = "download-issues") {
+                    DownloadIssueList(issues, enabled = download.downloadingQuality == null && !awaitingPermission, onRetry = ::retryIssue)
                 }
                 items(download.options, key = { it.quality }) { option ->
                     DownloadOptionRow(
                         option = option,
                         downloading = download.downloadingQuality == option.quality,
-                        enabled = download.downloadingQuality == null,
+                        enabled = download.downloadingQuality == null && !awaitingPermission,
                         onDownload = { startDownload(option.quality) },
                         onCancel = viewModel::cancelMusicDownload,
                     )
@@ -172,8 +192,8 @@ internal fun MusicDownloadPane(state: AppState, viewModel: MusicTogetherViewMode
                 item {
                     AppTextAction(
                         onClick = viewModel::loadMusicDownloadOptions,
-                        enabled = download.downloadingQuality == null,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        enabled = download.downloadingQuality == null && !awaitingPermission,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
                     ) {
                         Icon(Lucide.RefreshCw, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -194,6 +214,7 @@ private fun DownloadOptionRow(
     onCancel: () -> Unit,
 ) {
     AppListItem(
+        modifier = Modifier.fillMaxWidth(),
         headlineContent = {
             Text(
                 audioQualityLabel(option.quality),
@@ -218,13 +239,13 @@ private fun DownloadOptionRow(
         contentPadding = PaddingValues(vertical = 8.dp),
         trailingContent = {
             if (downloading) {
-                Button(onClick = onCancel) {
+                Button(onClick = onCancel, minHeight = 48.dp) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(6.dp))
                     Text("取消")
                 }
             } else {
-                Button(onClick = onDownload, enabled = enabled) {
+                Button(onClick = onDownload, enabled = enabled, minHeight = 48.dp) {
                     Icon(Lucide.Download, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("保存")
@@ -235,8 +256,47 @@ private fun DownloadOptionRow(
 }
 
 @Composable
-private fun DownloadStatus(text: String, loading: Boolean = false, action: (() -> Unit)? = null) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+private fun DownloadIssueList(
+    issues: List<MusicDownloadIssue>,
+    enabled: Boolean,
+    onRetry: (MusicDownloadIssue) -> Unit,
+) {
+    issues.forEach { issue ->
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Lucide.CircleAlert,
+                contentDescription = null,
+                tint = MiuixTheme.colorScheme.error,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                issue.message,
+                color = MiuixTheme.colorScheme.error,
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.body2,
+            )
+            MiuixTextButton(
+                text = if (issue.retryTarget == MusicDownloadRetryTarget.Options) "重试加载" else "重试",
+                onClick = { onRetry(issue) },
+                enabled = enabled,
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadStatus(
+    text: String,
+    loading: Boolean = false,
+    actionLabel: String = "重试",
+    action: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -248,7 +308,7 @@ private fun DownloadStatus(text: String, loading: Boolean = false, action: (() -
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
             )
-            action?.let { MiuixTextButton(text = "重试", onClick = it) }
+            action?.let { MiuixTextButton(text = actionLabel, onClick = it, modifier = Modifier.heightIn(min = 48.dp)) }
         }
     }
 }

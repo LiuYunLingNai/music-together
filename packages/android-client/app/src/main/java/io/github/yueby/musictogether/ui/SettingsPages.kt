@@ -19,23 +19,29 @@ import com.composables.icons.lucide.Vibrate
 import com.composables.icons.lucide.Volume2
 import io.github.yueby.musictogether.player.PlaybackCommandBridge
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Trash2
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -49,20 +55,22 @@ import io.github.yueby.musictogether.model.ShareCardSettings
 import io.github.yueby.musictogether.model.ThemeMode
 import io.github.yueby.musictogether.ui.designsystem.AppButton
 import io.github.yueby.musictogether.ui.designsystem.AppTextField
-import top.yukonga.miuix.kmp.basic.Card
+import io.github.yueby.musictogether.ui.designsystem.AppGroupCard
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import io.github.yueby.musictogether.ui.designsystem.AppDropdownPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 @Composable
-internal fun SettingsList(content: LazyListScope.() -> Unit) {
+internal fun SettingsList(padding: PaddingValues, content: LazyListScope.() -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp),
         content = content,
     )
 }
@@ -74,7 +82,7 @@ internal fun LazyListScope.settingsGroup(
 ) {
     item(key = key) {
         if (title != null) SmallTitle(text = title)
-        Card(
+        AppGroupCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp),
             content = content,
         )
@@ -113,7 +121,7 @@ internal fun <T> SettingChoice(
     label: (T) -> String,
     onSelected: (T) -> Unit,
 ) {
-    OverlayDropdownPreference(
+    AppDropdownPreference(
         title = title,
         summary = summary,
         items = entries.map(label),
@@ -145,11 +153,11 @@ internal fun SettingSlider(
 }
 
 @Composable
-internal fun AppearanceSettingsPage(state: AppState, viewModel: MusicTogetherViewModel) {
+internal fun AppearanceSettingsPage(state: AppState, viewModel: MusicTogetherViewModel, padding: PaddingValues) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let(viewModel::setShareCardLocalImage)
     }
-    SettingsList {
+    SettingsList(padding) {
         settingsGroup("主题", "theme") {
             SettingChoice(
                 "主题模式",
@@ -164,8 +172,10 @@ internal fun AppearanceSettingsPage(state: AppState, viewModel: MusicTogetherVie
             SettingSwitch("系统动态色", "使用壁纸主色生成界面色板", Lucide.Palette, state.dynamicColor, viewModel::updateDynamicColor)
         }
         settingsGroup("界面效果", "effects") {
-            SettingSwitch("界面模糊", "支持的设备上为悬浮组件提供背景模糊", Lucide.Droplet, state.appBlurEnabled, viewModel::updateAppBlur)
-            SettingChoice("底栏样式", "标准底栏或悬浮胶囊", Lucide.SlidersHorizontal, BottomBarStyle.entries, state.bottomBarStyle, BottomBarStyle::label, viewModel::updateBottomBarStyle)
+            SettingSwitch("界面模糊", "Android 13 及以上为页面和悬浮底栏启用实时模糊", Lucide.Droplet, state.appBlurEnabled, viewModel::updateAppBlur)
+            SettingSwitch("页面玻璃", "开启界面模糊后，为顶栏、标签和弹窗启用 MIUIX 玻璃", Lucide.Droplet, state.pageGlassEnabled, viewModel::updatePageGlass)
+            SettingChoice("底栏样式", "悬浮和 MIUIX 玻璃均沿用迷你播放器与收起交互", Lucide.SlidersHorizontal, BottomBarStyle.entries, state.bottomBarStyle, BottomBarStyle::label, viewModel::updateBottomBarStyle)
+            Spacer(Modifier.height(10.dp))
             if (state.bottomBarStyle == BottomBarStyle.Floating) {
                 SettingSwitch("液态玻璃", "支持时为悬浮底栏启用实时折射", Lucide.Droplet, state.glassBottomBar, viewModel::updateGlassBottomBar)
             }
@@ -224,9 +234,9 @@ private fun LazyListScope.shareCardGroup(
 }
 
 @Composable
-internal fun PlayerSettingsPage(settings: PlayerDisplaySettings, viewModel: MusicTogetherViewModel) {
+internal fun PlayerSettingsPage(settings: PlayerDisplaySettings, viewModel: MusicTogetherViewModel, padding: PaddingValues) {
     fun update(transform: (PlayerDisplaySettings) -> PlayerDisplaySettings) = viewModel.updatePlayerDisplaySettings(transform)
-    SettingsList {
+    SettingsList(padding) {
         settingsGroup("辅助歌词", "aux") {
             SettingSwitch("显示翻译", "在主歌词下方显示翻译", Lucide.Languages, settings.showTranslation) { v -> update { it.copy(showTranslation = v) } }
             SettingSwitch("显示音译", "显示罗马音或逐词音译", Lucide.Languages, settings.showRomanization) { v -> update { it.copy(showRomanization = v) } }
@@ -263,7 +273,7 @@ internal fun PlayerSettingsPage(settings: PlayerDisplaySettings, viewModel: Musi
             SettingSwitch("沉浸封面", "竖屏封面视图铺满舞台并向下渐隐，暂停时轻微缩小", Lucide.Sparkles, settings.immersiveCover) { v ->
                 update { it.copy(immersiveCover = v) }
             }
-            SettingSwitch("动态封面", "竖屏沉浸封面播放平台提供的视频封面；关闭可减少视频解码与耗电", Lucide.Image, settings.dynamicCover) { v ->
+            SettingSwitch("动态封面", "经典舞台优先播放平台提供的视频封面，关闭可减少解码与耗电", Lucide.Image, settings.dynamicCover) { v ->
                 update { it.copy(dynamicCover = v) }
             }
             SettingSwitch("换歌过渡", "换歌时封面与歌名做约 0.5 秒的交叉淡化", Lucide.Sparkles, settings.songHandoff) { v ->
@@ -277,7 +287,7 @@ internal fun PlayerSettingsPage(settings: PlayerDisplaySettings, viewModel: Musi
             }
         }
         settingsGroup("控制栏", "controls") {
-            SettingSwitch("控制栏频谱", "在播放按钮上方显示实时频谱，仅分析本机输出、不改动音频", Lucide.AudioLines, settings.controlsSpectrum) { v ->
+            SettingSwitch("控制栏频谱", "在播放控制区显示实时频谱，仅分析本机输出、不改动音频", Lucide.AudioLines, settings.controlsSpectrum) { v ->
                 update { it.copy(controlsSpectrum = v) }
             }
             SettingSwitch("显示剩余时间", "进度左侧显示剩余时长，点按时间也可以切换", Lucide.Timer, settings.showRemainingTime) { v ->
@@ -303,10 +313,10 @@ internal fun PlayerSettingsPage(settings: PlayerDisplaySettings, viewModel: Musi
 }
 
 @Composable
-internal fun GeneralSettingsPage(state: AppState, viewModel: MusicTogetherViewModel) {
+internal fun GeneralSettingsPage(state: AppState, viewModel: MusicTogetherViewModel, padding: PaddingValues) {
     val onAudioMixingChanged = rememberHapticValueChange(viewModel::updateAllowAudioMixing)
     val onHapticFeedbackChanged = rememberHapticValueChange(viewModel::updateHapticFeedbackEnabled)
-    SettingsList {
+    SettingsList(padding) {
         settingsGroup(null, "general") {
             SettingSwitch(
                 "与其他应用同时播放",
@@ -359,16 +369,36 @@ internal fun GeneralSettingsPage(state: AppState, viewModel: MusicTogetherViewMo
                 SettingSwitch("预加载下一首", "播放时提前下载队列里的下一首，切歌无空白", Lucide.Download, state.preloadNextTrack) { v ->
                     viewModel.updateMediaCache(preload = v)
                 }
-                var usage by remember { mutableStateOf(viewModel.mediaCacheUsageBytes()) }
+                LaunchedEffect(state.mediaCacheEnabled) { viewModel.refreshMediaCacheUsage() }
+                val usage = state.mediaCacheUsageBytes
                 ArrowPreference(
                     title = "清除媒体缓存",
-                    summary = "已占用 ${usage / (1024 * 1024)} MB",
-                    startAction = { Icon(Lucide.Trash2, null, tint = MiuixTheme.colorScheme.onBackground) },
-                    onClick = {
-                        viewModel.clearMediaCache()
-                        usage = viewModel.mediaCacheUsageBytes()
+                    summary = when {
+                        state.mediaCacheClearing -> "正在后台清理缓存…"
+                        usage != null -> "已占用 ${usage / (1024 * 1024)} MB（不影响已下载的音乐）"
+                        else -> "正在统计缓存大小…"
                     },
+                    startAction = {
+                        if (state.mediaCacheClearing) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Lucide.Trash2, null, tint = MiuixTheme.colorScheme.onBackground)
+                        }
+                    },
+                    enabled = !state.mediaCacheClearing,
+                    onClick = viewModel::clearMediaCache,
                 )
+                state.mediaCacheClearError?.let { message ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text(message, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
+                        top.yukonga.miuix.kmp.basic.TextButton(
+                            text = "重试清理",
+                            onClick = viewModel::clearMediaCache,
+                            enabled = !state.mediaCacheClearing,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
             }
         }
         settingsGroup("睡眠定时", "sleep") {
@@ -406,4 +436,5 @@ private val BottomBarStyle.label: String
     get() = when (this) {
         BottomBarStyle.Standard -> "标准"
         BottomBarStyle.Floating -> "悬浮"
+        BottomBarStyle.Glass -> "MIUIX 玻璃"
     }

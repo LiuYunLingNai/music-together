@@ -64,8 +64,9 @@ half4 main(float2 uv) {
     half3 rgb = color.rgb * level + (noise - 0.5) / 255.0;
     float vignette = 1.0 - smoothstep(0.3, 0.8, distance(uv, float2(0.5)));
     rgb *= 0.6 + vignette * 0.4;
-    // Upstream also writes the level into alpha and blends over the page, which darkens once more.
-    return half4(rgb * level, 1.0);
+    // Upstream writes level into alpha and blends with SRC_ALPHA over the page, darkening twice.
+    float outAlpha = level;
+    return half4(rgb * outAlpha, outAlpha);
 }
 """
 

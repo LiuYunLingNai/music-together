@@ -87,7 +87,7 @@ internal fun <T> SongHandoff(target: T, modifier: Modifier = Modifier, content: 
                 slideInVertically(tween(500, easing = HandoffEasing)) { rise }) togetherWith
                 (fadeOut(tween(500, easing = HandoffEasing)) +
                     slideOutVertically(tween(500, easing = HandoffEasing)) { -drift }) using
-                SizeTransform(clip = false)
+                SizeTransform(clip = true)
         },
         label = "song-handoff",
     ) { content(it) }

@@ -4,10 +4,10 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.ListMusic
+import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Trash2
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,10 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -29,15 +29,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
+import io.github.yueby.musictogether.model.UserPlaylistAccess
 import io.github.yueby.musictogether.ui.designsystem.AppButton
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
 import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
+import io.github.yueby.musictogether.ui.designsystem.AppListErrorFooter
+import io.github.yueby.musictogether.ui.designsystem.AppListLoadingFooter
 import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
-import io.github.yueby.musictogether.ui.designsystem.AppPage
-import io.github.yueby.musictogether.ui.player.DropdownMenu
-import io.github.yueby.musictogether.ui.player.DropdownMenuItem
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import io.github.yueby.musictogether.ui.designsystem.AppListPage
+import io.github.yueby.musictogether.ui.designsystem.AppAnchorMenu
+import io.github.yueby.musictogether.ui.designsystem.AppMenuItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -49,6 +50,7 @@ internal fun UserPlaylistScreen(
     viewModel: MusicTogetherViewModel,
     onBack: () -> Unit,
 ) {
+    val navigator = LocalAppNavigator.current
     val playlists by viewModel.userPlaylistState.collectAsStateWithLifecycle()
     val detailState = playlists.detail?.takeIf { it.id == id }
     val detail = detailState?.detail
@@ -57,48 +59,61 @@ internal fun UserPlaylistScreen(
     val queueKeys = rememberQueueKeys(state)
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var renameError by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf<String?>(null) }
 
-    AppPage(
+    AppListPage(
         title = name,
         onBack = onBack,
         actions = {
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Lucide.EllipsisVertical, "歌单操作") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("重命名") },
-                        leadingIcon = { Icon(Lucide.Pencil, null) },
-                        onClick = {
-                            menu = false
-                            renaming = true
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("删除歌单", color = MiuixTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Lucide.Trash2, null, tint = MiuixTheme.colorScheme.error) },
-                        onClick = {
-                            menu = false
-                            deleting = true
-                        },
-                    )
-                }
+            AppAnchorMenu(
+                expanded = menu,
+                onExpandedChange = { menu = it },
+                icon = Lucide.EllipsisVertical,
+                contentDescription = "歌单操作",
+            ) {
+                add(AppMenuItem("重命名", Lucide.Pencil, enabled = !playlists.busy) {
+                    renameError = null
+                    renaming = true
+                })
+                add(AppMenuItem("删除歌单", Lucide.Trash2, enabled = !playlists.busy, destructive = true) {
+                    deleteError = null
+                    deleting = true
+                })
             }
         },
-    ) {
+    ) { padding ->
         when {
-            detailState == null || (detailState.loading && detail == null) -> AppLoadingState()
+            playlists.access == UserPlaylistAccess.RequiresPassword -> AppEmptyState(
+                icon = Lucide.Lock,
+                title = "设置账号密码后使用歌单",
+                summary = "歌单跟随服务器账号保存，可以收藏任意音源的歌曲，换设备登录也能找回",
+                actionText = "前往账号设置",
+                onAction = { navigator.open(AppRoute.Account) },
+                modifier = Modifier.padding(padding),
+            )
+            detailState == null || (detailState.loading && detail == null) -> AppLoadingState(Modifier.padding(top = padding.calculateTopPadding()))
             detail == null -> AppEmptyState(
+                modifier = Modifier.padding(top = padding.calculateTopPadding()),
                 icon = Lucide.CircleAlert,
                 title = "歌单加载失败",
-                summary = detailState.error,
+                summary = detailState?.error,
                 actionText = "重试",
                 onAction = { viewModel.openUserPlaylist(id) },
             )
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = PaddingValues(bottom = io.github.yueby.musictogether.ui.designsystem.AppSpacing.ListBottom),
+                contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = io.github.yueby.musictogether.ui.designsystem.AppSpacing.ListBottom),
             ) {
+                if (detailState?.loading == true) {
+                    item(key = "refreshing") { AppListLoadingFooter() }
+                }
+                if (detailState?.error != null) {
+                    item(key = "detail-error") {
+                        AppListErrorFooter("刷新歌单失败，点击重试", onRetry = { viewModel.openUserPlaylist(id) })
+                    }
+                }
                 item(key = "header") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -139,39 +154,77 @@ internal fun UserPlaylistScreen(
                     }
                 }
                 itemsIndexed(detail.tracks, key = { _, track -> "${track.source}:${track.id}" }) { index, track ->
-                    MusicTrackItem(track, state, viewModel, queueKeys, index = index + 1, userPlaylistId = id)
+                    MusicTrackItem(
+                        track,
+                        state,
+                        viewModel,
+                        queueKeys,
+                        index = index + 1,
+                        userPlaylistId = id,
+                        userPlaylistBusy = playlists.busy,
+                    )
                 }
             }
         }
-    }
 
-    if (renaming) {
-        NameInputDialog(
-            title = "重命名歌单",
-            initialValue = name,
-            confirmText = "保存",
-            onDismiss = { renaming = false },
-        ) { value ->
-            renaming = false
-            viewModel.renameUserPlaylist(id, value)
+        if (renaming) {
+            NameInputDialog(
+                title = "重命名歌单",
+                initialValue = name,
+                confirmText = "保存",
+                busy = playlists.busy,
+                error = renameError,
+                onDismiss = {
+                    if (!playlists.busy) {
+                        renaming = false
+                        renameError = null
+                    }
+                },
+            ) { value ->
+                viewModel.renameUserPlaylist(
+                    id = id,
+                    name = value,
+                    onSuccess = {
+                        renaming = false
+                        renameError = null
+                    },
+                    onError = { message -> renameError = message },
+                )
+            }
         }
-    }
-    if (deleting) {
-        AppDialog(
-            title = "删除歌单",
-            onDismissRequest = { deleting = false },
-            confirmText = "删除",
-            destructive = true,
-            onConfirm = {
-                deleting = false
-                viewModel.deleteUserPlaylist(id, onDeleted = onBack)
-            },
-        ) {
-            Text(
-                "「$name」将被永久删除，歌单中的歌曲不会受影响。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+        if (deleting) {
+            AppDialog(
+                title = "删除歌单",
+                onDismissRequest = { if (!playlists.busy) deleting = false },
+                confirmText = if (playlists.busy) "处理中…" else "删除",
+                confirmEnabled = !playlists.busy,
+                destructive = true,
+                onConfirm = {
+                    viewModel.deleteUserPlaylist(
+                        id = id,
+                        onDeleted = {
+                            deleting = false
+                            onBack()
+                        },
+                        onError = { message -> deleteError = message },
+                    )
+                },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "「$name」将被永久删除，歌单中的歌曲不会受影响。",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    deleteError?.let { message ->
+                        Text(
+                            message,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
         }
     }
 }

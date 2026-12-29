@@ -48,6 +48,8 @@ data class ArtistUiState(
     val loadingMoreSongs: Boolean = false,
     val loadingMoreAlbums: Boolean = false,
     val error: String? = null,
+    val songsError: String? = null,
+    val albumsError: String? = null,
 )
 
 @Immutable

@@ -1,5 +1,7 @@
 package io.github.yueby.musictogether.ui
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.paddingFromBaseline
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.ArrowRight
 import com.composables.icons.lucide.ChevronRight
@@ -11,9 +13,9 @@ import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.UserPlus
 import com.composables.icons.lucide.Users
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,13 +26,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -38,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
 import io.github.yueby.musictogether.model.ConnectionStatus
+import io.github.yueby.musictogether.model.RoomEntryKind
+import io.github.yueby.musictogether.model.RoomEntrySurface
 import io.github.yueby.musictogether.model.RoomListItem
 import io.github.yueby.musictogether.model.RoomState
 import io.github.yueby.musictogether.model.ServerConnection
@@ -48,17 +56,16 @@ import io.github.yueby.musictogether.ui.designsystem.AppRadii
 import io.github.yueby.musictogether.ui.designsystem.AppSectionHeader
 import io.github.yueby.musictogether.ui.designsystem.AppSpacing
 import io.github.yueby.musictogether.ui.designsystem.AppTabPage
-import io.github.yueby.musictogether.ui.player.DropdownMenu
-import io.github.yueby.musictogether.ui.player.DropdownMenuItem
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import io.github.yueby.musictogether.ui.designsystem.AppAnchorMenu
+import io.github.yueby.musictogether.ui.designsystem.AppMenuItem
+import io.github.yueby.musictogether.ui.designsystem.AppGroupCard
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import io.github.yueby.musictogether.ui.designsystem.AppBarIconButton
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-
-private data class RoomTarget(val serverUrl: String, val room: RoomListItem)
 
 @Composable
 internal fun TogetherTab(
@@ -69,7 +76,27 @@ internal fun TogetherTab(
 ) {
     val navigator = LocalAppNavigator.current
     var addMenu by remember { mutableStateOf(false) }
-    var passwordTarget by remember { mutableStateOf<RoomTarget?>(null) }
+    var passwordServerUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var passwordRoomId by rememberSaveable { mutableStateOf<String?>(null) }
+    var passwordRoomName by rememberSaveable { mutableStateOf("") }
+    val entry = state.roomEntry
+    val joinBusy = entry.busy && entry.kind == RoomEntryKind.Join
+    val joinError = entry.error?.takeIf {
+        entry.kind == RoomEntryKind.Join && entry.surface == RoomEntrySurface.Lobby
+    }
+    val targetServerUrl = passwordServerUrl
+    val targetRoomId = passwordRoomId
+    val clearPasswordTarget = {
+        passwordServerUrl = null
+        passwordRoomId = null
+        passwordRoomName = ""
+    }
+    LaunchedEffect(state.room?.id, targetRoomId) {
+        if (targetRoomId != null && state.room?.id == targetRoomId) clearPasswordTarget()
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewModel.clearRoomEntryError(RoomEntrySurface.Lobby) }
+    }
     val anyConnected = state.servers.any { it.status == ConnectionStatus.Connected }
     val serversWithRooms = state.servers.filter { it.rooms.isNotEmpty() }
 
@@ -77,35 +104,30 @@ internal fun TogetherTab(
         title = "一起听",
         bottomPadding = bottomPadding,
         actions = {
-            IconButton(onClick = viewModel::refreshRooms, enabled = anyConnected) {
+            AppBarIconButton(onClick = viewModel::refreshRooms, enabled = anyConnected) {
                 Icon(Lucide.RefreshCw, "刷新房间")
             }
-            Box {
-                IconButton(onClick = { addMenu = true }) { Icon(Lucide.Plus, "创建或加入房间") }
-                DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("创建房间") },
-                        leadingIcon = { Icon(Lucide.Plus, null) },
-                        onClick = {
-                            addMenu = false
-                            navigator.open(AppRoute.CreateRoom)
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("加入房间") },
-                        leadingIcon = { Icon(Lucide.UserPlus, null) },
-                        onClick = {
-                            addMenu = false
-                            navigator.open(AppRoute.JoinRoom)
-                        },
-                    )
-                }
+            AppAnchorMenu(
+                expanded = addMenu,
+                onExpandedChange = { addMenu = it },
+                icon = Lucide.Plus,
+                contentDescription = "创建或加入房间",
+            ) {
+                add(AppMenuItem("创建房间", Lucide.Plus) { navigator.open(AppRoute.CreateRoom) })
+                add(AppMenuItem("加入房间", Lucide.UserPlus) { navigator.open(AppRoute.JoinRoom) })
             }
         },
     ) { padding ->
-        LazyColumn(
+        BoxWithConstraints {
+            val density = LocalDensity.current
+            val columns = roomCardColumnCount(
+                availableWidth = maxWidth,
+                availableHeight = maxHeight,
+                fontScale = density.fontScale,
+            )
+            LazyColumn(
             modifier = Modifier.fillMaxSize().overScrollVertical(),
-            contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
         ) {
             val room = state.room
             if (room != null) {
@@ -115,6 +137,16 @@ internal fun TogetherTab(
                 }
             } else {
                 item(key = "start") { StartListeningCard(navigator) }
+            }
+            if (joinError != null && targetRoomId == null) {
+                item(key = "join-error") {
+                    Text(
+                        joinError,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal, vertical = 4.dp),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                }
             }
             when {
                 serversWithRooms.isEmpty() && !anyConnected -> item(key = "offline") {
@@ -140,32 +172,59 @@ internal fun TogetherTab(
                 else -> serversWithRooms.forEach { server ->
                     item(key = "server:${server.url}") {
                         AppSectionHeader(serverSectionTitle(server, state.selectedServerUrl))
-                        Card(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal)) {
-                            server.rooms.forEachIndexed { index, item ->
-                                if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
-                                PublicRoomRow(
-                                    room = item,
-                                    current = item.id == room?.id,
-                                    onClick = {
-                                        when {
-                                            item.id == room?.id -> onOpenPlayer?.invoke()
-                                            item.hasPassword -> passwordTarget = RoomTarget(server.url, item)
-                                            else -> viewModel.joinRoomOnServer(server.url, item.id)
+                    }
+                    adaptiveCardRows(
+                        items = server.rooms,
+                        columns = columns,
+                        keyPrefix = "server:${server.url}:rooms",
+                        itemKey = { it.id },
+                        equalizeHeight = false,
+                    ) { roomItem ->
+                        AppGroupCard(
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            PublicRoomRow(
+                                room = roomItem,
+                                current = roomItem.id == room?.id,
+                                joining = joinBusy && entry.roomId == roomItem.id && entry.serverUrl == server.url,
+                                enabled = !joinBusy,
+                                onClick = {
+                                    when {
+                                        roomItem.id == room?.id -> onOpenPlayer?.invoke()
+                                        roomItem.hasPassword -> {
+                                            passwordServerUrl = server.url
+                                            passwordRoomId = roomItem.id
+                                            passwordRoomName = roomItem.name
                                         }
-                                    },
-                                )
-                            }
+                                        else -> viewModel.joinRoomOnServer(server.url, roomItem.id)
+                                    }
+                                },
+                            )
                         }
                     }
                 }
             }
         }
-    }
-
-    passwordTarget?.let { target ->
-        PasswordDialog(target.room.name, onDismiss = { passwordTarget = null }) { password ->
-            passwordTarget = null
-            viewModel.joinRoomOnServer(target.serverUrl, target.room.id, password)
+        }
+        if (targetRoomId != null && targetServerUrl != null) {
+            val targetBusy = joinBusy && entry.roomId == targetRoomId && entry.serverUrl == targetServerUrl
+            val targetError = entry.error?.takeIf {
+                entry.kind == RoomEntryKind.Join && !entry.busy &&
+                    entry.surface == RoomEntrySurface.Lobby &&
+                    entry.roomId == targetRoomId && entry.serverUrl == targetServerUrl
+            }
+            PasswordDialog(
+                roomName = passwordRoomName,
+                busy = targetBusy,
+                error = targetError,
+                onDismiss = {
+                    clearPasswordTarget()
+                    viewModel.clearRoomEntryError(RoomEntrySurface.Lobby)
+                },
+                onInputChange = { viewModel.clearRoomEntryError(RoomEntrySurface.Lobby) },
+            ) { password ->
+                viewModel.joinRoomOnServer(targetServerUrl, targetRoomId, password)
+            }
         }
     }
 }
@@ -182,7 +241,7 @@ private fun serverSectionTitle(server: ServerConnection, selectedUrl: String): S
 
 @Composable
 private fun StartListeningCard(navigator: AppNavigator) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal, vertical = 8.dp)) {
+    AppGroupCard(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal, vertical = 8.dp)) {
         Column(Modifier.padding(AppSpacing.CardContent), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("和朋友同步听歌", style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold)
             Text(
@@ -208,9 +267,9 @@ private fun StartListeningCard(navigator: AppNavigator) {
 }
 
 @Composable
-private fun NowListeningCard(room: RoomState, onClick: (() -> Unit)?) {
+internal fun NowListeningCard(room: RoomState, onClick: (() -> Unit)?) {
     val track = room.currentTrack
-    Card(
+    AppGroupCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal),
         onClick = onClick,
     ) {
@@ -266,49 +325,66 @@ private fun NowListeningCard(room: RoomState, onClick: (() -> Unit)?) {
 }
 
 @Composable
-private fun PublicRoomRow(room: RoomListItem, current: Boolean, onClick: () -> Unit) {
+internal fun PublicRoomRow(room: RoomListItem, current: Boolean, joining: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val onHapticClick = rememberHapticClick(onClick)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onHapticClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    room.name,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Medium,
-                    color = if (current) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (room.hasPassword) {
-                    Icon(Lucide.Lock, "需要密码", Modifier.size(14.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-            }
-            Text(
-                buildString {
-                    append(room.userCount).append(" 人 · 房间号 ").append(room.id)
-                    room.currentTrackTitle?.let { title ->
-                        append(" · ♪ ").append(title)
-                        room.currentTrackArtist?.let { append(" - ").append(it) }
-                    }
-                },
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    val colors = MiuixTheme.colorScheme
+    val summary = buildString {
+        append(room.userCount).append(" 人 · 房间号 ").append(room.id)
+        room.currentTrackTitle?.let { title ->
+            append(" · ♪ ").append(title)
+            room.currentTrackArtist?.let { append(" - ").append(it) }
         }
-        Icon(
-            Lucide.ChevronRight,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+    }
+    BasicComponent(
+        endActions = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (joining) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+                if (room.hasPassword) {
+                    Icon(
+                        Lucide.Lock,
+                        contentDescription = "需要密码",
+                        modifier = Modifier.size(16.dp),
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                Icon(
+                    Lucide.ChevronRight,
+                    contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                )
+            }
+        },
+        insideMargin = PaddingValues(horizontal = AppSpacing.CardContent, vertical = 14.dp),
+        onClick = if (enabled) onHapticClick else null,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            room.name,
+            modifier = Modifier.paddingFromBaseline(top = 20.sp, bottom = 5.sp),
+            style = MiuixTheme.textStyles.headline1,
+            lineHeight = 22.sp,
+            color = when {
+                !enabled -> colors.onSurfaceVariantSummary
+                current -> colors.primary
+                else -> colors.onSurface
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            summary,
+            modifier = Modifier.paddingFromBaseline(top = 16.sp, bottom = 5.sp),
+            style = MiuixTheme.textStyles.body2,
+            lineHeight = 20.sp,
+            color = colors.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

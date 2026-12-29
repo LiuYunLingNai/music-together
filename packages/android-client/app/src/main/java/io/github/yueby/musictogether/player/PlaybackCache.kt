@@ -19,6 +19,8 @@ import androidx.media3.datasource.cache.SimpleCache
 import io.github.yueby.musictogether.settings.AppPreferences
 import java.io.File
 
+internal data class PlaybackCacheClearResult(val removed: Int, val failed: Int)
+
 /**
  * One on-disk cache shared by playback, preloading and loudness analysis: the player reads and fills it
  * through [CacheDataSource], and analysis only downloads the spans playback has not already fetched.
@@ -72,10 +74,17 @@ internal object PlaybackCache {
 
     fun usageBytes(context: Context): Long = cache(context).cacheSpace
 
-    @Synchronized
-    fun clear(context: Context) {
+    /** Runs on a caller-supplied IO thread; only SimpleCache spans are removed, never local downloads. */
+    fun clear(context: Context): PlaybackCacheClearResult {
         val cache = cache(context)
-        cache.keys.toList().forEach { runCatching { cache.removeResource(it) } }
+        var removed = 0
+        var failed = 0
+        cache.keys.toList().forEach { key ->
+            runCatching { cache.removeResource(key) }
+                .onSuccess { removed++ }
+                .onFailure { failed++ }
+        }
+        return PlaybackCacheClearResult(removed = removed, failed = failed)
     }
 
     /** A writer that fetches whatever of the song is not cached yet; call `cache()` on it and `cancel()` to stop. */

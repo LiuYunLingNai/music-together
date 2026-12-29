@@ -1,6 +1,7 @@
 package io.github.yueby.musictogether.ui
 
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.SearchX
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
 import io.github.yueby.musictogether.model.UnifiedSearchGroup
+import io.github.yueby.musictogether.model.queueIdentity
 import io.github.yueby.musictogether.ui.designsystem.AppChip
 import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
 import io.github.yueby.musictogether.ui.designsystem.AppListEndFooter
@@ -33,38 +35,105 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
+internal val UnifiedSearchSources = listOf("netease", "tencent", "kugou", "kugou_concept")
+
+internal enum class UnifiedSearchEmptyKind {
+    None,
+    NoMatch,
+    PartialFailure,
+    AllFailed,
+}
+
+internal fun unifiedSearchEmptyKind(groupCount: Int, failedSources: List<String>): UnifiedSearchEmptyKind {
+    if (groupCount > 0) return UnifiedSearchEmptyKind.None
+    if (failedSources.isEmpty()) return UnifiedSearchEmptyKind.NoMatch
+    return if (failedSources.toSet().containsAll(UnifiedSearchSources)) {
+        UnifiedSearchEmptyKind.AllFailed
+    } else {
+        UnifiedSearchEmptyKind.PartialFailure
+    }
+}
+
+/** Keeps stable group identity while disambiguating server groups that share the same normalized key (different versions). */
+internal fun unifiedSearchGroupKeys(groups: List<UnifiedSearchGroup>): List<String> {
+    val used = mutableMapOf<String, Int>()
+    return groups.map { group ->
+        val base = "${group.key}:${group.candidates.firstOrNull()?.queueIdentity().orEmpty()}"
+        val occurrence = used.getOrDefault(base, 0)
+        used[base] = occurrence + 1
+        if (occurrence == 0) base else "$base#$occurrence"
+    }
+}
+
 @Composable
 internal fun UnifiedSearchResults(
     state: AppState,
     viewModel: MusicTogetherViewModel,
     queueKeys: Set<String>,
+    contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier.overScrollVertical(), contentPadding = PaddingValues(bottom = AppSpacing.ListBottom)) {
-        if (state.searchFailedSources.isNotEmpty()) {
+    val groupKeys = remember(state.unifiedSearchGroups) { unifiedSearchGroupKeys(state.unifiedSearchGroups) }
+    val failedText = remember(state.searchFailedSources) {
+        "暂时不可用：${state.searchFailedSources.joinToString("、", transform = ::platformLabel)}"
+    }
+    val retry: () -> Unit = {
+        if (state.searchKeyword.isNotBlank()) viewModel.search(state.searchKeyword, state.searchSource)
+    }
+    LazyColumn(modifier.overScrollVertical(), contentPadding = contentPadding) {
+        if (state.searchFailedSources.isNotEmpty() && state.unifiedSearchGroups.isNotEmpty()) {
             item(key = "failed") {
                 Text(
-                    "部分平台暂时不可用：${state.searchFailedSources.joinToString("、", transform = ::platformLabel)}",
+                    "部分平台$failedText",
                     Modifier.padding(horizontal = AppSpacing.PageHorizontal, vertical = 8.dp),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.error,
                 )
             }
         }
-        if (state.unifiedSearchGroups.isEmpty()) {
-            item(key = "empty") {
+        when (unifiedSearchEmptyKind(state.unifiedSearchGroups.size, state.searchFailedSources)) {
+            UnifiedSearchEmptyKind.AllFailed -> item(key = "empty") {
+                AppEmptyState(
+                    icon = Lucide.CircleAlert,
+                    title = "搜索失败",
+                    summary = "各音乐平台暂时均不可用，请稍后重试或切换到单个平台",
+                    actionText = "重试",
+                    onAction = retry,
+                )
+            }
+            UnifiedSearchEmptyKind.PartialFailure -> {
+                item(key = "failed") {
+                    Text(
+                        failedText,
+                        Modifier.padding(horizontal = AppSpacing.PageHorizontal, vertical = 8.dp),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                }
+                item(key = "empty") {
+                    AppEmptyState(
+                        icon = Lucide.SearchX,
+                        title = "可用平台没有找到匹配歌曲",
+                        summary = "部分平台搜索失败，请稍后重试或切换到单个平台",
+                        actionText = "重试",
+                        onAction = retry,
+                    )
+                }
+            }
+            UnifiedSearchEmptyKind.NoMatch -> item(key = "empty") {
                 AppEmptyState(
                     icon = Lucide.SearchX,
                     title = "没有找到匹配歌曲",
                     summary = "换个关键词或切换到单个平台试试",
                 )
             }
-        } else {
-            itemsIndexed(state.unifiedSearchGroups, key = { index, group -> "$index:${group.key}" }) { _, group ->
-                UnifiedSearchGroupRow(group, state, viewModel, queueKeys)
-            }
-            item(key = "hint") {
-                AppListEndFooter("跨源搜索每个平台展示前 10 条候选，切换到单个平台可查看更多结果")
+            UnifiedSearchEmptyKind.None -> {
+                itemsIndexed(state.unifiedSearchGroups, key = { index, _ -> groupKeys[index] }) { _, group ->
+                    UnifiedSearchGroupRow(group, state, viewModel, queueKeys)
+                }
+                item(key = "hint") {
+                    AppListEndFooter("跨源搜索每个平台展示前 10 条候选，切换到单个平台可查看更多结果")
+                }
             }
         }
     }

@@ -11,6 +11,15 @@ import org.junit.Test
 
 class AmllLyricsEngineTest {
     @Test
+    fun seekOverridesFastLinesAndOutroOnlyForTheJump() {
+        val seek = amllLineSpringParameters(300, 200, stabilize = false, isSeeking = true)
+        assertEquals(90f, seek.stiffness, 0f)
+        assertEquals(15f, seek.damping, 0f)
+        assertEquals(seek, amllLineSpringParameters(300, 200, false, pastLastLine = true, isSeeking = true))
+        assertEquals(140f, amllLineSpringParameters(300, 200, false, pastLastLine = true).stiffness, 0f)
+    }
+
+    @Test
     fun keepsOriginalLineTimingWhenAmllAdvanceIsDisabled() {
         val groups = prepareAmllLyricGroups(
             input = listOf(
@@ -47,7 +56,7 @@ class AmllLyricsEngineTest {
     }
 
     @Test
-    fun derivesInterludeOnlyForAmllFourSecondGap() {
+    fun derivesInterludeOnlyWithinAnEligibleGap() {
         val groups = prepareAmllLyricGroups(
             listOf(
                 line(listOf(word("前", 1_000, 2_000)), 1_000, 2_000),
@@ -112,6 +121,17 @@ class AmllLyricsEngineTest {
         )
 
         assertEquals(listOf(2), breaks)
+    }
+
+    @Test
+    fun endOfLyricsUsesMediumSpringUnlessStabilizing() {
+        val end = amllLineSpringParameters(9_000L, 8_000L, stabilize = false, pastLastLine = true)
+        assertEquals(140f, end.stiffness, 0.001f)
+        assertEquals(22f, end.damping, 0.001f)
+        assertEquals(
+            amllLineSpringParameters(9_000L, 8_000L, stabilize = true),
+            amllLineSpringParameters(9_000L, 8_000L, stabilize = true, pastLastLine = true),
+        )
     }
 
     @Test

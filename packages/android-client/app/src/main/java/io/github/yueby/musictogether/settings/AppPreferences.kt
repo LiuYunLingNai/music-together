@@ -178,6 +178,12 @@ internal class AppPreferences(context: Context) {
         preferences.edit().putBoolean(APP_BLUR_KEY, enabled).apply()
     }
 
+    fun pageGlassEnabled(): Boolean = preferences.getBoolean(PAGE_GLASS_KEY, true)
+
+    fun setPageGlassEnabled(enabled: Boolean) {
+        preferences.edit().putBoolean(PAGE_GLASS_KEY, enabled).apply()
+    }
+
     fun bottomBarStyle(): BottomBarStyle = BottomBarStyle.fromPreferenceValue(
         preferences.getString(BOTTOM_BAR_STYLE_KEY, null),
     )
@@ -353,6 +359,7 @@ internal class AppPreferences(context: Context) {
         const val THEME_MODE_KEY = "theme_mode"
         const val PURE_BLACK_BACKGROUND_KEY = "pure_black_background"
         const val DYNAMIC_COLOR_KEY = "dynamic_color"
+        const val PAGE_GLASS_KEY = "page_glass_enabled"
         const val APP_BLUR_KEY = "app_blur_enabled"
         const val BOTTOM_BAR_STYLE_KEY = "bottom_bar_style"
         const val GLASS_BOTTOM_BAR_KEY = "glass_bottom_bar"

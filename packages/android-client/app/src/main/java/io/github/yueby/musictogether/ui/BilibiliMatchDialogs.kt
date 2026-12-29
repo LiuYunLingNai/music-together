@@ -1,20 +1,15 @@
 package io.github.yueby.musictogether.ui
 
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Music
 import io.github.yueby.musictogether.ui.designsystem.AppListItem
 import io.github.yueby.musictogether.ui.designsystem.AppChip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +35,7 @@ import io.github.yueby.musictogether.model.BilibiliCollectionState
 import io.github.yueby.musictogether.model.BilibiliMetadataMatchState
 import io.github.yueby.musictogether.ui.designsystem.AppButton
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
+import io.github.yueby.musictogether.ui.designsystem.AppModalBottomSheet
 import io.github.yueby.musictogether.ui.designsystem.AppTextField
 
 @Composable
@@ -49,54 +44,58 @@ internal fun BilibiliCollectionDialog(
     viewModel: MusicTogetherViewModel,
 ) {
     if (collection.track == null) return
-    AppDialog(
+    AppModalBottomSheet(
         onDismissRequest = viewModel::dismissBilibiliCollection,
         title = if (collection.loading) "正在读取视频分集" else "选择视频：${collection.title}",
-        confirmText = "按当前视频播放",
-        onConfirm = viewModel::skipBilibiliCollection,
     ) {
-            when {
-                collection.loading -> Box(
-                    Modifier.fillMaxWidth().padding(28.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
-                collection.error != null -> Text(
-                    collection.error,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.error,
-                )
-                else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
-                    items(collection.tracks, key = { it.id }) { part ->
-                        AppListItem(
-                            headlineContent = {
-                                Text(
-                                    part.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MiuixTheme.textStyles.body1,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            },
-                            supportingContent = {
-                                Text(
-                                    listOf(part.artist.joinToString(" / "), part.album)
-                                        .filter { it.isNotBlank() }
-                                        .joinToString(" · "),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MiuixTheme.textStyles.body2,
-                                )
-                            },
-                            contentPadding = PaddingValues(vertical = 8.dp),
-                            modifier = Modifier.clickable { viewModel.selectBilibiliCollection(part) },
-                        )
-                        HorizontalDivider()
-                    }
+        when {
+            collection.loading -> Box(
+                Modifier.fillMaxWidth().padding(28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+            collection.error != null -> Text(
+                collection.error,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.error,
+            )
+            else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                items(collection.tracks, key = { it.id }) { part ->
+                    AppListItem(
+                        headlineContent = {
+                            Text(
+                                part.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                listOf(part.artist.joinToString(" / "), part.album)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · "),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MiuixTheme.textStyles.body2,
+                            )
+                        },
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        onClick = { viewModel.selectBilibiliCollection(part) },
+                    )
+                    HorizontalDivider()
                 }
             }
         }
+        AppButton(
+            text = "按当前视频播放",
+            onClick = viewModel::skipBilibiliCollection,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            primary = false,
+        )
+    }
 }
 
 @Composable
@@ -112,7 +111,10 @@ internal fun BilibiliMetadataDialog(
         confirmText = "直接播放视频",
         onConfirm = viewModel::skipBilibiliMetadata,
     ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -127,11 +129,6 @@ internal fun BilibiliMetadataDialog(
                             selected = match.source == source,
                             onClick = { viewModel.searchBilibiliMetadata(keyword, source) },
                             label = { Text(label, style = MiuixTheme.textStyles.body2, maxLines = 1) },
-                            leadingIcon = if (match.source == source) {
-                                { Icon(Lucide.Music, null, Modifier.size(16.dp)) }
-                            } else {
-                                null
-                            },
                         )
                     }
                 }
@@ -168,7 +165,7 @@ internal fun BilibiliMetadataDialog(
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                    else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
+                    else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
                         items(match.results, key = { it.id }) { metadataTrack ->
                             AppListItem(
                                 headlineContent = {
@@ -191,7 +188,7 @@ internal fun BilibiliMetadataDialog(
                                     )
                                 },
                                 contentPadding = PaddingValues(vertical = 8.dp),
-                                modifier = Modifier.clickable { viewModel.selectBilibiliMetadata(metadataTrack) },
+                                onClick = { viewModel.selectBilibiliMetadata(metadataTrack) },
                             )
                             HorizontalDivider()
                         }

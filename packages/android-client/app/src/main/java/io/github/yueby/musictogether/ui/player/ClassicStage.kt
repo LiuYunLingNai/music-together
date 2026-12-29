@@ -1,5 +1,8 @@
 package io.github.yueby.musictogether.ui.player
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.LayoutDirection
 import io.github.yueby.musictogether.ui.designsystem.LocalPlayerDisplaySettings
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.slideOutVertically
@@ -7,6 +10,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import kotlin.math.ceil
 import androidx.compose.animation.BoundsTransform
@@ -14,15 +18,14 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -136,11 +140,13 @@ private fun coverTarget(slots: StageSlots, lyricsExpanded: Boolean, immersive: B
 @Composable
 private fun StageCover(
     track: Track?,
+    viewportHeight: Dp,
     slots: StageSlots,
     lyricsExpanded: Boolean,
     immersive: Boolean,
     playing: Boolean,
     videoUrl: String?,
+    videoActive: Boolean,
     onClick: () -> Unit,
 ) {
     val immersiveNow = immersive && !lyricsExpanded && track != null
@@ -209,11 +215,6 @@ private fun StageCover(
         label = "cover-pause-scale",
     )
     val maskAlpha by animateFloatAsState(if (immersiveNow) 1f else 0f, tween(400), label = "cover-immersive-mask")
-    val cornerRadius by animateDpAsState(
-        targetValue = if (lyricsExpanded) 8.dp else 24.dp,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = 260f),
-        label = "cover-corner",
-    )
     Box(
         modifier = Modifier
             .layout { measurable, constraints ->
@@ -232,7 +233,8 @@ private fun StageCover(
                 scaleX = fit * pauseScale
                 scaleY = fit * pauseScale
                 shadowElevation = 16.dp.toPx() * (1f - maskAlpha)
-                shape = RoundedCornerShape(cornerRadius.toPx() / fit.coerceAtLeast(0.01f))
+                val radius = classicCoverRadius(frame.width.toDp(), viewportHeight)
+                shape = RoundedCornerShape(radius.toPx() / fit.coerceAtLeast(0.01f))
                 clip = true
                 compositingStrategy = CompositingStrategy.Offscreen
             }
@@ -256,20 +258,17 @@ private fun StageCover(
                 }
             },
     ) {
-        PlayerArtwork(
+        ClassicCoverContent(
             track = track,
-            cornerRadius = 0.dp,
-            placeholderIconSize = if (lyricsExpanded) 24.dp else 72.dp,
-            contentDescription = when {
+            videoUrl = videoUrl.takeIf { immersiveNow },
+            active = videoActive && playing,
+            placeholderSize = if (lyricsExpanded) 24.dp else 72.dp,
+            description = when {
                 track == null -> null
                 lyricsExpanded -> "返回封面"
                 else -> "打开歌词"
             },
-            modifier = Modifier.fillMaxSize(),
-            decodeSize = 1024,
-            platformBadge = false,
         )
-        if (videoUrl != null && immersiveNow) CoverVideo(videoUrl, Modifier.fillMaxSize())
     }
 }
 
@@ -288,6 +287,7 @@ internal fun ClassicPortraitStage(
     lyricsExpanded: Boolean,
     immersive: Boolean,
     videoUrl: String?,
+    videoActive: Boolean,
     onToggleLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenChat: () -> Unit,
@@ -327,11 +327,13 @@ internal fun ClassicPortraitStage(
 
         StageCover(
             track = track,
+            viewportHeight = maxHeight,
             slots = slots,
             lyricsExpanded = showLyrics,
             immersive = immersive,
             playing = player.playing,
             videoUrl = videoUrl,
+            videoActive = videoActive,
             onClick = onToggleLyrics,
         )
         Column(
@@ -442,6 +444,7 @@ internal fun ClassicPortraitStage(
             }
             Spacer(Modifier.height(gap))
             MobilePlayerControls(
+                classicStage = true,
                 track = track,
                 room = room,
                 player = player,
@@ -503,6 +506,26 @@ private fun StageLyricsView(
 }
 
 @Composable
+private fun ClassicCoverContent(
+    track: Track?,
+    videoUrl: String?,
+    active: Boolean,
+    placeholderSize: Dp,
+    description: String?,
+) {
+    PlayerArtwork(
+        track = track,
+        cornerRadius = 0.dp,
+        placeholderIconSize = placeholderSize,
+        contentDescription = description,
+        modifier = Modifier.fillMaxSize(),
+        decodeSize = 1024,
+        platformBadge = false,
+    )
+    if (videoUrl != null) CoverVideo(videoUrl, Modifier.fillMaxSize(), active = active)
+}
+
+@Composable
 internal fun ClassicLandscapeStage(
     track: Track?,
     room: RoomState,
@@ -510,112 +533,109 @@ internal fun ClassicLandscapeStage(
     lyricOffsetMs: Int,
     activeVote: VoteState?,
     userId: String?,
-    chatUnreadCount: Int,
+    controlsFraction: Float,
     player: PlayerUiState,
-    viewModel: MusicTogetherViewModel,
+    controls: StageControls,
+    onCastVote: (Boolean) -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenChat: () -> Unit,
     onOpenArtist: (source: String, id: String) -> Unit,
     like: TrackLikeState?,
     onToggleLike: () -> Unit,
-    metrics: PlayerLayoutMetrics,
+    videoUrl: String?,
+    videoActive: Boolean,
 ) {
-    var coverCenterY by remember { mutableStateOf<Float?>(null) }
-    var lyricBounds by remember { mutableStateOf<Rect?>(null) }
-    val lyricAlign = lyricBounds?.takeIf { it.height > 0f }?.let { box ->
-        coverCenterY?.let { ((it - box.top) / box.height).coerceIn(0f, 1f) }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-    val leftWidth = (maxWidth - metrics.horizontalPadding * 2 - metrics.columnGap) * 0.40f
-    val columnMax = minOf(leftWidth, 448.dp).coerceAtLeast(0.dp)
-    val scale = (columnMax.value / 300f).coerceIn(0.6f, 2f)
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = metrics.horizontalPadding, vertical = metrics.verticalPadding),
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(0.40f)
-                .fillMaxHeight(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val viewportHeight = maxHeight
+        val spec = landscapeStageSpec(maxWidth, viewportHeight)
+        val scale = (spec.leftWidth.value / 340f).coerceIn(0.86f, 1.08f)
+        val settings = LocalPlayerDisplaySettings.current
+        var coverCenterY by remember { mutableStateOf<Float?>(null) }
+        var lyricBounds by remember { mutableStateOf<Rect?>(null) }
+        val artwork: @Composable () -> Unit = {
             BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                val size = minOf(maxWidth, maxHeight).coerceAtMost(520.dp).coerceAtLeast(0.dp)
-                PlayerArtwork(
-                    track = track,
-                    cornerRadius = 24.dp,
-                    placeholderIconSize = (size * 0.28f).coerceAtLeast(40.dp),
-                    contentDescription = track?.title,
-                    decodeSize = 1024,
-                    platformBadge = false,
-                    modifier = Modifier
-                        .size(size)
-                        .onGloballyPositioned { coverCenterY = it.boundsInRoot().center.y }
-                        .graphicsLayer {
-                            shadowElevation = 18.dp.toPx()
-                            shape = RoundedCornerShape(24.dp)
-                            clip = true
+                val side = minOf(maxWidth, maxHeight)
+                if (side > 0.dp) {
+                    val radius = maxOf(classicCoverRadius(side, viewportHeight), minOf(side / 2, ClassicStageRadius / 2))
+                    Box(
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(radius)).onGloballyPositioned {
+                            coverCenterY = it.boundsInRoot().center.y
                         },
-                )
+                    ) {
+                        ClassicCoverContent(
+                            track = track,
+                            videoUrl = videoUrl,
+                            active = videoActive && player.playing,
+                            placeholderSize = (side * 0.28f).coerceAtLeast(28.dp),
+                            description = track?.title,
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(metrics.compactGap))
-            MobileSongInfo(
-                track = track,
-                error = player.error,
-                layoutScale = scale,
-                modifier = Modifier.widthIn(max = columnMax),
-                onOpenArtist = track?.artistIds?.firstOrNull()
-                    ?.takeIf { track.source == "netease" }
-                    ?.let { id -> { onOpenArtist(track.source, id) } },
-                like = like,
-                onToggleLike = onToggleLike,
-                chatUnreadCount = chatUnreadCount,
-                onOpenChat = onOpenChat,
-            )
-            Spacer(Modifier.height(metrics.sectionGap))
-            MobilePlayerControls(
+        }
+        Column(
+            Modifier.width(spec.contentWidth).fillMaxHeight().padding(vertical = spec.verticalInset),
+        ) {
+            Row(
+                Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spec.columnGap),
+            ) {
+                MeasuredLandscapeColumn(
+                    modifier = Modifier.width(spec.leftWidth).fillMaxHeight(),
+                    gap = spec.moduleGap,
+                    scale = scale,
+                    artwork = artwork,
+                    info = {
+                        MobileSongInfo(
+                            track = track,
+                            error = player.error,
+                            layoutScale = scale,
+                            onOpenArtist = track?.artistIds?.firstOrNull()
+                                ?.takeIf { track.source == "netease" }
+                                ?.let { id -> { onOpenArtist(track.source, id) } },
+                            showActions = false,
+                        )
+                    },
+                )
+                Box(Modifier.width(spec.lyricsWidth).fillMaxHeight()) {
+                    Box(Modifier.fillMaxSize().onGloballyPositioned { lyricBounds = it.boundsInRoot() }.lyricFadeMask()) {
+                        val bounds = lyricBounds
+                        val center = coverCenterY
+                        LyricsPanel(
+                            lyrics = lyrics,
+                            positionSeconds = player.positionSeconds,
+                            lyricOffsetMs = lyricOffsetMs,
+                            isPlaying = player.playing,
+                            alignOverride = if (settings.lyricAutoAlign && center != null && bounds != null) {
+                                landscapeLyricAlign(center, bounds.top, bounds.height)
+                            } else null,
+                            alignToTop = !settings.lyricAutoAlign,
+                            onSeek = { seconds -> track?.id?.let { controls.seek(seconds + lyricOffsetMs / 1_000.0, it) } },
+                        )
+                    }
+                    AnimatedPlayerVotePrompt(
+                        vote = activeVote,
+                        userId = userId,
+                        onCastVote = onCastVote,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(spec.moduleGap))
+            MobileTransportSection(
                 track = track,
                 room = room,
                 player = player,
-                viewModel = viewModel,
+                controls = controls,
                 onOpenQueue = onOpenQueue,
-                layoutScale = scale,
-                modifier = Modifier.widthIn(max = columnMax),
+                scale = (viewportHeight.value / 400f).coerceIn(0.92f, 1f),
+                classicStage = true,
+                landscapeDetails = controlsFraction,
+                like = like,
+                onToggleLike = onToggleLike,
             )
         }
-        Spacer(Modifier.width(metrics.columnGap))
-        Box(
-            modifier = Modifier
-                .weight(0.60f)
-                .fillMaxHeight(),
-        ) {
-            Box(Modifier.fillMaxSize().onGloballyPositioned { lyricBounds = it.boundsInRoot() }.lyricFadeMask()) {
-                LyricsPanel(
-                    alignOverride = lyricAlign.takeIf { LocalPlayerDisplaySettings.current.lyricAutoAlign },
-                    lyrics = lyrics,
-                    positionSeconds = player.positionSeconds,
-                    lyricOffsetMs = lyricOffsetMs,
-                    isPlaying = player.playing,
-                    onSeek = { lyricTimeSeconds -> track?.id?.let {
-                        viewModel.seekTrack(lyricTimeSeconds + lyricOffsetMs / 1_000.0, it)
-                    } },
-                )
-            }
-            AnimatedPlayerVotePrompt(
-                vote = activeVote,
-                userId = userId,
-                onCastVote = viewModel::castVote,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 18.dp, vertical = 4.dp),
-            )
-        }
-    }
     }
 }

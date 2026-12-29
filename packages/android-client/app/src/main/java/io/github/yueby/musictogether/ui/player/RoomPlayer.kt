@@ -52,7 +52,8 @@ internal fun PlayerPane(
     chatUnreadCount: Int,
     visualMotionEnabled: Boolean,
     viewModel: MusicTogetherViewModel,
-    immersiveLandscape: Boolean,
+    landscapeLayout: Boolean,
+    controlsFraction: Float,
     safeContentPadding: PaddingValues,
     onSurfaceTap: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -69,7 +70,7 @@ internal fun PlayerPane(
     // users out of the lyrics view.
     var lyricsExpanded by remember(room.id) { mutableStateOf(false) }
     LaunchedEffect(track?.id, room.id) { viewModel.refreshLike(track) }
-    val videoAllowed = LocalPlayerDisplaySettings.current.dynamicCover && !immersiveLandscape
+    val videoAllowed = LocalPlayerDisplaySettings.current.dynamicCover
     val dynamicCover by viewModel.dynamicCover.collectAsStateWithLifecycle()
     LaunchedEffect(track?.id, room.id, videoAllowed) { viewModel.refreshDynamicCover(track, videoAllowed) }
     val videoUrl = dynamicCover
@@ -87,7 +88,8 @@ internal fun PlayerPane(
         visualMotionEnabled = visualMotionEnabled,
         player = player,
         viewModel = viewModel,
-        immersiveLandscape = immersiveLandscape,
+        landscapeLayout = landscapeLayout,
+        controlsFraction = controlsFraction,
         safeContentPadding = safeContentPadding,
         onSurfaceTap = onSurfaceTap,
         lyricsExpanded = lyricsExpanded,
@@ -100,46 +102,6 @@ internal fun PlayerPane(
         lyricCalibrationOpen = lyricCalibrationOpen,
         onCloseLyricCalibration = onCloseLyricCalibration,
     )
-}
-
-internal data class PlayerLayoutMetrics(
-    val horizontalPadding: Dp,
-    val verticalPadding: Dp,
-    val sectionGap: Dp,
-    val compactGap: Dp,
-    val columnGap: Dp,
-    val controlsScale: Float,
-)
-
-internal fun playerLayoutMetrics(width: Dp, height: Dp, portrait: Boolean): PlayerLayoutMetrics {
-    return if (portrait) {
-        val scale = minOf(
-            width.value / 400f,
-            height.value / 680f,
-        ).coerceIn(0.82f, 1.08f)
-        PlayerLayoutMetrics(
-            horizontalPadding = (20f * scale).dp,
-            verticalPadding = (18f * scale).dp,
-            sectionGap = (16f * scale).dp,
-            compactGap = (10f * scale).dp,
-            columnGap = 0.dp,
-            controlsScale = scale,
-        )
-    } else {
-        val inset = (minOf(width.value, height.value) * 0.05f).coerceIn(12f, 28f)
-        val scale = minOf(
-            width.value / 900f,
-            height.value / 420f,
-        ).coerceIn(0.72f, 1f)
-        PlayerLayoutMetrics(
-            horizontalPadding = inset.dp,
-            verticalPadding = inset.dp,
-            sectionGap = (14f * scale).dp,
-            compactGap = (10f * scale).dp,
-            columnGap = (width.value * 0.03f).coerceIn(24f, 48f).dp,
-            controlsScale = scale,
-        )
-    }
 }
 
 internal fun portraitPlayerContentWidth(containerWidth: Dp): Dp {
@@ -172,7 +134,8 @@ private fun MobilePlayerSurface(
     visualMotionEnabled: Boolean,
     player: PlayerUiState,
     viewModel: MusicTogetherViewModel,
-    immersiveLandscape: Boolean,
+    landscapeLayout: Boolean,
+    controlsFraction: Float,
     safeContentPadding: PaddingValues,
     onSurfaceTap: () -> Unit,
     lyricsExpanded: Boolean,
@@ -187,6 +150,7 @@ private fun MobilePlayerSurface(
 ) {
     val minimizeTransition = LocalPlayerMinimizeTransition.current
     val immersiveCover = LocalPlayerDisplaySettings.current.immersiveCover
+    val stageVisible = visualMotionEnabled && minimizeTransition?.transitionRunning != true
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -203,12 +167,11 @@ private fun MobilePlayerSurface(
             coverUrl = track?.cover,
             videoUrl = videoUrl,
             playing = player.playing,
-            motionAllowed =
-                visualMotionEnabled && minimizeTransition?.transitionRunning != true,
+            motionAllowed = stageVisible,
             shortestSide = minOf(maxWidth, maxHeight),
             modifier = Modifier.fillMaxSize(),
         )
-        if (immersiveLandscape) {
+        if (landscapeLayout) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -218,7 +181,7 @@ private fun MobilePlayerSurface(
                         onClick = onSurfaceTap,
                     ),
             )
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(safeContentPadding),
@@ -230,15 +193,16 @@ private fun MobilePlayerSurface(
                     lyricOffsetMs = lyricOffsetMs,
                     activeVote = activeVote,
                     userId = userId,
-                    chatUnreadCount = chatUnreadCount,
+                    controlsFraction = controlsFraction,
                     player = player,
-                    viewModel = viewModel,
+                    controls = remember(viewModel) { StageControls(viewModel) },
+                    onCastVote = viewModel::castVote,
                     onOpenQueue = onOpenQueue,
-                    onOpenChat = onOpenChat,
                     onOpenArtist = onOpenArtist,
                     like = like,
                     onToggleLike = { track?.let(viewModel::toggleLike) },
-                    metrics = playerLayoutMetrics(maxWidth, maxHeight, portrait = false),
+                    videoUrl = videoUrl,
+                    videoActive = stageVisible,
                 )
             }
         } else {
@@ -256,6 +220,7 @@ private fun MobilePlayerSurface(
                 // A video cover enters the immersive view by itself (AMLL auto mode).
                 immersive = immersiveCover || videoUrl != null,
                 videoUrl = videoUrl,
+                videoActive = stageVisible,
                 onToggleLyrics = onToggleLyrics,
                 onOpenQueue = onOpenQueue,
                 onOpenChat = onOpenChat,
@@ -269,6 +234,7 @@ private fun MobilePlayerSurface(
             visible = lyricCalibrationOpen && track != null,
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .padding(top = safeContentPadding.calculateTopPadding())
                 .padding(12.dp)
                 .widthIn(max = 448.dp),
             enter = fadeIn() + slideInVertically { -it / 2 },

@@ -5,7 +5,16 @@ import com.composables.icons.lucide.Compass
 import com.composables.icons.lucide.Disc3
 import com.composables.icons.lucide.User
 import com.composables.icons.lucide.Users
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -20,6 +29,8 @@ import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationItem as MiuixNavigationItem
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 
 internal enum class LobbyTab {
     Together,
@@ -35,6 +46,12 @@ internal object LobbyNavigationDefaults {
     val FloatingGestureBottomSpacing = 36.dp
     val AccessoryHeight = 64.dp
     val AccessorySpacing = 8.dp
+    val WideMinAvailableWidth = 840.dp
+    val RailExpandedWidth = 160.dp
+    val RailCollapsedWidth = 64.dp
+    val RailMargin = 12.dp
+    val RailContentSpacing = 12.dp
+    val WideAccessoryBottomSpacing = 8.dp
 }
 
 internal fun floatingNavigationBottomPadding(navigationBarInset: Dp): Dp =
@@ -62,6 +79,37 @@ internal fun bottomDockContentHeight(
     }
 }
 
+internal fun isWideLobbyNavigation(
+    totalWidth: Dp,
+    leftInset: Dp = 0.dp,
+    rightInset: Dp = 0.dp,
+): Boolean = totalWidth - leftInset - rightInset >= LobbyNavigationDefaults.WideMinAvailableWidth
+
+internal fun lobbyRailExpandedWidth(availableWidth: Dp, fontScale: Float): Dp {
+    val preferred = (availableWidth * 0.14f).coerceIn(144.dp, LobbyNavigationDefaults.RailExpandedWidth)
+    val labelWidth = 48.dp * fontScale.coerceIn(1f, 2f)
+    return maxOf(preferred, 80.dp + labelWidth)
+}
+
+internal fun wideLobbyContentStartPadding(
+    leftInset: Dp,
+    railWidth: Dp = LobbyNavigationDefaults.RailExpandedWidth,
+): Dp = leftInset + LobbyNavigationDefaults.RailMargin + railWidth + LobbyNavigationDefaults.RailContentSpacing
+
+internal fun wideAccessoryBottomPadding(navigationBarInset: Dp, scaffoldBottomInset: Dp): Dp =
+    maxOf(navigationBarInset, scaffoldBottomInset) + LobbyNavigationDefaults.WideAccessoryBottomSpacing
+
+internal fun wideContentBottomPadding(
+    hasAccessory: Boolean,
+    navigationBarInset: Dp,
+    scaffoldBottomInset: Dp,
+): Dp {
+    val safeBottom = maxOf(navigationBarInset, scaffoldBottomInset)
+    if (!hasAccessory) return safeBottom
+    return wideAccessoryBottomPadding(navigationBarInset, scaffoldBottomInset) +
+        LobbyNavigationDefaults.AccessoryHeight
+}
+
 @Composable
 internal fun LobbyBottomNavigation(
     selectedTab: LobbyTab,
@@ -85,6 +133,23 @@ internal fun LobbyBottomNavigation(
                     label = tab.label,
                 )
             }
+        }
+
+        BottomBarStyle.Glass -> {
+            val callbacks = tabs.map { tab -> rememberHapticClick { onTabSelected(tab) } }
+            val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            GlassNavigationBar(
+                items = remember(tabs) { tabs.map { GlassNavigationItem(icon = it.icon, label = it.label) } },
+                selectedIndex = tabs.indexOf(selectedTab),
+                onSelect = { callbacks[it]() },
+                backdrop = blurBackdrop,
+                height = LobbyNavigationDefaults.FloatingHeight,
+                defaultWindowInsetsPadding = false,
+                modifier = modifier
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = floatingNavigationBottomPadding(inset)),
+            )
         }
 
         BottomBarStyle.Floating -> {

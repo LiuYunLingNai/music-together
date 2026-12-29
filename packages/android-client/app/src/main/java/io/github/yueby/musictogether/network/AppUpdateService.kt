@@ -1,9 +1,17 @@
 package io.github.yueby.musictogether.network
 
-import android.content.Context
 import io.github.yueby.musictogether.model.AppUpdateInfo
 import io.github.yueby.musictogether.model.UpdateDownloadSource
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,19 +46,18 @@ class AppUpdateService(private val client: OkHttpClient) {
     }
 
     suspend fun downloadAndVerify(
-        context: Context,
+        cacheDir: File,
         update: AppUpdateInfo,
         source: UpdateDownloadSource,
         onProgress: (Int?) -> Unit,
     ): File = withContext(Dispatchers.IO) {
-        val directory = File(context.cacheDir, "updates").apply { mkdirs() }
+        val directory = File(cacheDir, "updates").apply { mkdirs() }
         if (!directory.isDirectory) throw IOException("无法创建更新缓存目录")
         val target = File(directory, "music-together-${update.versionName}.apk")
-        val temporary = File(directory, "${target.name}.download")
-        temporary.delete()
+        val temporary = File.createTempFile("music-together-${update.versionName}-", ".apk.download", directory)
 
         try {
-            executeAssetRequest(update.apkUrl, source).use { response ->
+            withAssetResponse(update.apkUrl, source) { response ->
                 if (!response.isSuccessful) throw IOException("APK 下载失败（${response.code}）")
                 val body = response.body ?: throw IOException("APK 下载响应为空")
                 val total = body.contentLength()
@@ -62,8 +69,10 @@ class AppUpdateService(private val client: OkHttpClient) {
                         var downloaded = 0L
                         var lastProgress = -1
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
+                            currentCoroutineContext().ensureActive()
                             output.write(buffer, 0, count)
                             digest.update(buffer, 0, count)
                             downloaded += count
@@ -76,41 +85,58 @@ class AppUpdateService(private val client: OkHttpClient) {
                         }
                     }
                 }
+                currentCoroutineContext().ensureActive()
                 val expected = fetchChecksum(update.checksumUrl, source)
+                currentCoroutineContext().ensureActive()
                 val actual = digest.digest().joinToString("") { byte ->
                     "%02x".format(byte.toInt() and 0xff)
                 }
                 if (!actual.equals(expected, ignoreCase = true)) throw IOException("更新包校验失败")
             }
-            if (target.exists()) target.delete()
-            if (!temporary.renameTo(target)) {
-                temporary.copyTo(target, overwrite = true)
-                temporary.delete()
-            }
+            currentCoroutineContext().ensureActive()
+            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             target
         } catch (error: Throwable) {
             temporary.delete()
+            currentCoroutineContext().ensureActive()
             throw error
         }
     }
 
-    private fun fetchChecksum(url: String, source: UpdateDownloadSource): String {
-        executeAssetRequest(url, source).use { response ->
+    private suspend fun fetchChecksum(url: String, source: UpdateDownloadSource): String =
+        withAssetResponse(url, source) { response ->
             if (!response.isSuccessful) throw IOException("更新包校验文件下载失败（${response.code}）")
-            return (response.body ?: throw IOException("更新包校验文件响应为空"))
+            return@withAssetResponse (response.body ?: throw IOException("更新包校验文件响应为空"))
                 .string().trim().substringBefore(' ').lowercase()
                 .takeIf { it.matches(Regex("[0-9a-f]{64}")) }
                 ?: throw IOException("更新包校验文件格式错误")
         }
-    }
 
     private fun String.requireHttpsUrl(): String {
         if (!startsWith("https://")) throw IOException("更新地址必须使用 HTTPS")
         return this
     }
 
-    private fun executeAssetRequest(url: String, source: UpdateDownloadSource) =
-        client.newCall(Request.Builder().url(source.resolveAssetUrl(url)).build()).execute()
+    private suspend fun <T> withAssetResponse(
+        url: String,
+        source: UpdateDownloadSource,
+        block: suspend (okhttp3.Response) -> T,
+    ): T = coroutineScope {
+        val call = client.newCall(Request.Builder().url(source.resolveAssetUrl(url)).build())
+        // Job completion waits for the blocking read. A child can interrupt it at cancellation instead.
+        val cancellation = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!this@coroutineScope.isActive) call.cancel()
+            }
+        }
+        try {
+            call.execute().use { block(it) }
+        } finally {
+            cancellation.cancel()
+        }
+    }
 
     internal fun UpdateDownloadSource.resolveAssetUrl(url: String): String = when (this) {
         UpdateDownloadSource.GitHub -> url

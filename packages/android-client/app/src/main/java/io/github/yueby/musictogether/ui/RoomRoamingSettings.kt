@@ -2,31 +2,16 @@ package io.github.yueby.musictogether.ui
 
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import io.github.yueby.musictogether.model.AppState
-import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import io.github.yueby.musictogether.ui.designsystem.AppGroupCard
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import io.github.yueby.musictogether.ui.designsystem.AppDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class RoamingOption(val value: String, val label: String, val description: String)
@@ -57,14 +42,16 @@ internal fun MiuixRoomRoamingSettings(
 ) {
     val room = state.room ?: return
     val ownerLoginStatus = ownerLoginStatus(state, room.roamingSource)
-    val sourceIndex = roamingSources.indexOfFirst { it.value == room.roamingSource }.coerceAtLeast(0)
-    val modeIndex = roamingModes.indexOfFirst { it.value == room.roamingMode }.coerceAtLeast(0)
-    val source = roamingSources[sourceIndex]
-    val roamingToggleEnabled = canManage && (room.roamingEnabled || ownerLoginStatus != false)
-    MiuixCard(Modifier.fillMaxWidth()) {
+    val sourceIndex = roamingSources.indexOfFirst { it.value == room.roamingSource }
+    val modeIndex = roamingModes.indexOfFirst { it.value == room.roamingMode }
+    val source = roamingSources.getOrNull(sourceIndex)
+    val roamingToggleEnabled = canManage && (room.roamingEnabled || (source != null && ownerLoginStatus != false))
+    AppGroupCard(Modifier.fillMaxWidth()) {
         SwitchPreference(
             title = "私人漫游",
-            summary = if (ownerLoginStatus == false) {
+            summary = if (source == null) {
+                "当前漫游平台暂不支持，请选择其他平台"
+            } else if (ownerLoginStatus == false) {
                 "请先登录房主的${source.label}账号"
             } else {
                 "队列没有下一首时继续个性化推荐"
@@ -80,23 +67,27 @@ internal fun MiuixRoomRoamingSettings(
                 )
             },
         )
-        WindowDropdownPreference(
+        AppDropdownPreference(
             title = "漫游平台",
             summary = "只使用房主自己的平台账号",
-            items = roamingSources.map { it.label },
-            selectedIndex = sourceIndex,
+            items = roamingSources.map { it.label } + if (source == null) listOf("暂不支持（${room.roamingSource}）") else emptyList(),
+            selectedIndex = if (source == null) roamingSources.size else sourceIndex,
             enabled = canManage,
             onSelectedIndexChange = { index -> roamingSources.getOrNull(index)?.let { onSourceChange(it.value) } },
         )
-        WindowDropdownPreference(
+        AppDropdownPreference(
             title = "漫游模式",
             summary = if (room.roamingSource == "netease") {
-                roamingModes[modeIndex].description
+                roamingModes.getOrNull(modeIndex)?.description ?: "当前漫游模式暂不支持"
             } else {
                 "该平台目前固定使用默认推荐"
             },
-            items = roamingModes.map { it.label },
-            selectedIndex = if (room.roamingSource == "netease") modeIndex else 0,
+            items = roamingModes.map { it.label } + if (modeIndex < 0) listOf("暂不支持（${room.roamingMode}）") else emptyList(),
+            selectedIndex = when {
+                modeIndex < 0 -> roamingModes.size
+                room.roamingSource == "netease" -> modeIndex
+                else -> 0
+            },
             enabled = canManage && room.roamingSource == "netease",
             onSelectedIndexChange = { index -> roamingModes.getOrNull(index)?.let { onModeChange(it.value) } },
         )

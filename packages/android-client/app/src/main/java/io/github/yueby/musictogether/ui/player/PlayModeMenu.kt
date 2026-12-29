@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Icon
 
@@ -27,18 +28,26 @@ internal fun PlayModeButton(
     playMode: String,
     scale: Float,
     modifier: Modifier = Modifier,
+    touchSize: Dp = (36f * scale).dp,
+    classicStage: Boolean = false,
     onModeSelected: (String) -> Unit,
 ) {
     val mode = playMode.takeIf { it in PlayModeCycle } ?: "sequential"
+    val motionPolicy = rememberAmllMotionPolicy()
     StageButton(
         onClick = { onModeSelected(PlayModeCycle[(PlayModeCycle.indexOf(mode) + 1) % PlayModeCycle.size]) },
-        modifier = modifier.size((36f * scale).dp),
+        modifier = modifier.size(touchSize),
+        classicFeedback = classicStage,
     ) {
         AnimatedContent(
             targetState = mode,
             transitionSpec = {
-                (fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.6f)) togetherWith
-                    (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.6f))
+                if (motionPolicy.expensiveEffectsEnabled) {
+                    (fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.6f)) togetherWith
+                        (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.6f))
+                } else {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                }
             },
             label = "play-mode-icon",
         ) { current ->

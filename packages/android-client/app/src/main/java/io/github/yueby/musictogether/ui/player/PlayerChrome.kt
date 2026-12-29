@@ -9,26 +9,26 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import top.yukonga.miuix.kmp.basic.Badge
+import top.yukonga.miuix.kmp.basic.BadgedBox
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,42 +43,45 @@ internal fun PlayerChatButton(
     iconAlpha: Float = 0.72f,
     enabled: Boolean = true,
 ) {
+    val unreadText = if (unreadCount > 99) "99+" else unreadCount.toString()
     IconButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier,
     ) {
-        Box(Modifier.size(30.dp)) {
+        BadgedBox(
+            modifier = Modifier.size(30.dp),
+            badge = {
+                if (unreadCount > 0) {
+                    Badge(
+                        modifier = Modifier.clearAndSetSemantics {},
+                        containerColor = Color.White.copy(alpha = 0.92f),
+                        contentColor = Color.Black,
+                    ) {
+                        Text(
+                            text = unreadText,
+                            color = Color.Black,
+                            fontSize = 8.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            },
+        ) {
             Icon(
                 Lucide.MessageSquare,
-                contentDescription = "打开聊天",
+                contentDescription = if (unreadCount > 0) {
+                    "打开聊天，$unreadCount 条未读消息"
+                } else {
+                    "打开聊天"
+                },
                 modifier = Modifier
-                    .align(Alignment.Center)
                     .size(20.dp)
                     .graphicsLayer { alpha = iconAlpha },
                 tint = Color.White,
             )
-            if (unreadCount > 0) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .height(15.dp)
-                        .widthIn(min = 15.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.92f))
-                        .padding(horizontal = 3.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (unreadCount > 99) "99+" else unreadCount.toString(),
-                        color = Color.Black,
-                        fontSize = 7.sp,
-                        lineHeight = 7.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
-            }
         }
     }
 }
@@ -193,21 +196,23 @@ private fun PlayerVoteActionButton(
     primary: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (primary) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.08f),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center,
+    Button(
+        onClick = onClick,
+        minWidth = 0.dp,
+        minHeight = 48.dp,
+        cornerRadius = 16.dp,
+        colors = ButtonDefaults.buttonColors(
+            color = if (primary) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.08f),
+            contentColor = if (primary) Color.Black else Color.White.copy(alpha = 0.76f),
+        ),
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
     ) {
         Text(
             text = label,
             color = if (primary) Color.Black else Color.White.copy(alpha = 0.76f),
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
         )
     }
 }

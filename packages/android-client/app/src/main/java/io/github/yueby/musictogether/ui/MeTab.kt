@@ -43,9 +43,8 @@ import io.github.yueby.musictogether.logging.AppLogger
 import io.github.yueby.musictogether.model.AppState
 import io.github.yueby.musictogether.model.ConnectionStatus
 import io.github.yueby.musictogether.ui.designsystem.AppTabPage
-import top.yukonga.miuix.kmp.basic.Card
+import io.github.yueby.musictogether.ui.designsystem.AppGroupCard
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -64,10 +63,10 @@ internal fun MeTab(state: AppState, viewModel: MusicTogetherViewModel, bottomPad
     AppTabPage(title = "我的", bottomPadding = bottomPadding) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().overScrollVertical(),
-            contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
         ) {
             item(key = "account") {
-                Card(
+                AppGroupCard(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     onClick = { navigator.open(AppRoute.Account) },
                 ) {
@@ -110,54 +109,42 @@ internal fun MeTab(state: AppState, viewModel: MusicTogetherViewModel, bottomPad
                     }
                 }
             }
-            item(key = "music") {
-                MeGroup("音乐与连接") {
-                    MeEntry(
-                        Lucide.Music,
-                        "音乐平台账号",
-                        when {
-                            loggedPlatforms.isNotEmpty() -> loggedPlatforms.joinToString("、")
-                            !connected -> "连接服务器后管理"
-                            state.room == null && state.platformHub.roomRequired -> "在房间内登录和管理"
-                            !state.platformHub.statusLoaded -> "正在读取"
-                            else -> "未登录"
-                        },
-                    ) { navigator.open(AppRoute.PlatformAccounts) }
-                    MeEntry(Lucide.Server, "服务器连接", "$connectedCount/${state.servers.size} 台在线") {
-                        navigator.open(AppRoute.Server)
-                    }
-                    if (state.room != null) {
-                        MeEntry(Lucide.DoorOpen, "房间与同步", state.room.name) { navigator.open(AppRoute.RoomInfo) }
-                    }
+            settingsGroup("音乐与连接", "music") {
+                MeEntry(
+                    Lucide.Music,
+                    "音乐平台账号",
+                    when {
+                        loggedPlatforms.isNotEmpty() -> loggedPlatforms.joinToString("、")
+                        !connected -> "连接服务器后管理"
+                        state.room == null && state.platformHub.roomRequired -> "在房间内登录和管理"
+                        !state.platformHub.statusLoaded -> "正在读取"
+                        else -> "未登录"
+                    },
+                ) { navigator.open(AppRoute.PlatformAccounts) }
+                MeEntry(Lucide.Server, "服务器连接", "$connectedCount/${state.servers.size} 台在线") {
+                    navigator.open(AppRoute.Server)
+                }
+                if (state.room != null) {
+                    MeEntry(Lucide.DoorOpen, "房间与同步", state.room.name) { navigator.open(AppRoute.RoomInfo) }
                 }
             }
-            item(key = "personal") {
-                MeGroup("个性化") {
-                    MeEntry(Lucide.Palette, "外观与主题", "主题、模糊、底栏与分享卡片") { navigator.open(AppRoute.Appearance) }
-                    MeEntry(Lucide.Volume2, "歌词与播放器", "字号、动画与背景") { navigator.open(AppRoute.PlayerDisplay) }
-                    MeEntry(Lucide.Settings, "通用", "音频焦点与触感反馈") { navigator.open(AppRoute.General) }
-                }
+            settingsGroup("个性化", "personal") {
+                MeEntry(Lucide.Palette, "外观与主题", "主题、模糊、底栏与分享卡片") { navigator.open(AppRoute.Appearance) }
+                MeEntry(Lucide.Volume2, "歌词与播放器", "字号、动画与背景") { navigator.open(AppRoute.PlayerDisplay) }
+                MeEntry(Lucide.Settings, "通用", "音频焦点与触感反馈") { navigator.open(AppRoute.General) }
             }
-            item(key = "about") {
-                MeGroup("关于") {
-                    MeEntry(Lucide.HardDriveDownload, "应用更新", "当前版本 ${BuildConfig.VERSION_NAME}") { navigator.open(AppRoute.Updates) }
-                    if (profile?.role == "admin") {
-                        MeEntry(Lucide.ShieldCheck, "服务器管理", "账号、房间与代理策略") { navigator.open(AppRoute.Admin) }
-                    }
-                    if (BuildConfig.DEBUG) {
-                        MeEntry(Lucide.Bug, "导出日志", null) { AppLogger.export(context) }
-                        MeEntry(Lucide.Bug, "清空日志", null) { viewModel.clearLogs() }
-                    }
+            settingsGroup("关于", "about") {
+                MeEntry(Lucide.HardDriveDownload, "应用更新", "当前版本 ${BuildConfig.VERSION_NAME}") { navigator.open(AppRoute.Updates) }
+                if (profile?.role == "admin") {
+                    MeEntry(Lucide.ShieldCheck, "服务器管理", "账号、房间与代理策略") { navigator.open(AppRoute.Admin) }
+                }
+                if (BuildConfig.DEBUG) {
+                    MeEntry(Lucide.Bug, "导出日志", null) { AppLogger.export(context) }
+                    MeEntry(Lucide.Bug, "清空日志", null) { viewModel.clearLogs() }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun MeGroup(title: String, content: @Composable () -> Unit) {
-    SmallTitle(text = title)
-    Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp)) { content() }
 }
 
 @Composable

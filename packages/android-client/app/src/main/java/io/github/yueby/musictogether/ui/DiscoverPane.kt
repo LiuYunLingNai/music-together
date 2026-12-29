@@ -63,20 +63,20 @@ internal fun DiscoverPane(
             summary = discover.error,
             actionText = "重试",
             onAction = { viewModel.loadDiscover(force = true) },
-            modifier = Modifier.padding(bottom = bottomInset),
+            modifier = Modifier.padding(contentPadding),
         )
-        home == null -> AppLoadingState(modifier = Modifier.padding(bottom = bottomInset))
+        home == null -> AppLoadingState(modifier = Modifier.padding(contentPadding))
         home.radar.isEmpty() && home.artists.isEmpty() && home.albums.isEmpty() && home.failed.isEmpty() -> AppEmptyState(
             icon = Lucide.Compass,
             title = "暂无推荐内容",
             summary = "稍后刷新试试",
             actionText = "刷新",
             onAction = { viewModel.loadDiscover(force = true) },
-            modifier = Modifier.padding(bottom = bottomInset),
+            modifier = Modifier.padding(contentPadding),
         )
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize().overScrollVertical(),
-            contentPadding = PaddingValues(top = 6.dp, bottom = AppSpacing.ListBottom + bottomInset),
+            contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + 6.dp, bottom = AppSpacing.ListBottom + bottomInset),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (home.radar.isNotEmpty()) {

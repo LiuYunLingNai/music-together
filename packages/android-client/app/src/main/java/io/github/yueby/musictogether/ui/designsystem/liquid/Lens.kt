@@ -9,7 +9,9 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtMost
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.blur.backdropTextureOrigin
+import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.runtimeShaderEffect
 
 /**
@@ -20,6 +22,7 @@ import top.yukonga.miuix.kmp.blur.runtimeShaderEffect
  *  `0.2` for Apple-pill-like, `0.3+` for pronounced rainbow halo. The dispersion offset
  *  scales with the refraction depth so it concentrates at the rim band's outer edge.
  */
+@OptIn(InternalGraphicsResourceApi::class)
 fun BackdropEffectScope.lens(
     refractionHeight: Float,
     refractionAmount: Float,
@@ -44,10 +47,10 @@ fun BackdropEffectScope.lens(
         }
     val key = if (dispersionEnabled) "LiquidGlassLensDispersion" else "LiquidGlassLens"
 
-    val sf = downscaleFactor.coerceAtLeast(1).toFloat()
+    val sf = downscaleFactor.coerceAtLeast(1f)
     val scaledSizeW = size.width / sf
     val scaledSizeH = size.height / sf
-    val scaledPadding = padding / sf
+    val textureOrigin = backdropTextureOrigin
     val scaledRefractionHeight = refractionHeight / sf
     val scaledRefractionAmount = refractionAmount / sf
     val scaledRadii = FloatArray(radii.size) { radii[it] / sf }
@@ -58,7 +61,7 @@ fun BackdropEffectScope.lens(
         uniformShaderName = "content",
     ) {
         setFloatUniform("size", scaledSizeW, scaledSizeH)
-        setFloatUniform("offset", -scaledPadding, -scaledPadding)
+        setFloatUniform("offset", -textureOrigin.x, -textureOrigin.y)
         setFloatUniform("cornerRadii", scaledRadii)
         setFloatUniform("refractionHeight", scaledRefractionHeight)
         setFloatUniform("refractionAmount", -scaledRefractionAmount)

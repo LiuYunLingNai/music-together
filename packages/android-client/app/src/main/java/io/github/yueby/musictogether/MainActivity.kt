@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
                 pureBlackBackground = state.value.pureBlackBackground,
                 dynamicColor = state.value.dynamicColor,
                 appBlurEnabled = state.value.appBlurEnabled,
+                pageGlassEnabled = state.value.pageGlassEnabled,
                 bottomBarStyle = state.value.bottomBarStyle,
                 glassBottomBar = state.value.glassBottomBar,
                 playerDisplaySettings = state.value.playerDisplaySettings,

@@ -1,5 +1,8 @@
 package io.github.yueby.musictogether.ui
 
+import androidx.compose.ui.res.vectorResource
+import io.github.yueby.musictogether.R
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.Copy
@@ -7,7 +10,6 @@ import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.Maximize
 import com.composables.icons.lucide.Flame
-import com.composables.icons.lucide.ListMusic
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.LogOut
 import com.composables.icons.lucide.Music
@@ -19,18 +21,19 @@ import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Users
 import com.composables.icons.lucide.Wifi
 import com.composables.icons.lucide.WifiOff
-import io.github.yueby.musictogether.ui.player.DropdownMenuItem
-import io.github.yueby.musictogether.ui.player.DropdownMenu
+import io.github.yueby.musictogether.ui.designsystem.AppAnchorMenu
+import io.github.yueby.musictogether.ui.designsystem.AppMenuItem
 import io.github.yueby.musictogether.ui.player.PlayerChatButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,13 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.ConnectionStatus
 import io.github.yueby.musictogether.model.RoomState
 import top.yukonga.miuix.kmp.basic.Icon
@@ -63,7 +64,9 @@ internal fun RoomHeader(
     onMenuExpandedChange: (Boolean) -> Unit,
     connectionStatus: ConnectionStatus,
     pingMs: Long?,
-    viewModel: MusicTogetherViewModel,
+    onShare: () -> Unit,
+    onCopyLink: () -> Unit,
+    onLeave: () -> Unit,
     onMinimizePlayer: (() -> Unit)? = null,
     onOpenMembers: () -> Unit,
     onOpenRoute: (AppRoute) -> Unit,
@@ -86,21 +89,24 @@ internal fun RoomHeader(
         else -> MiuixTheme.colorScheme.error
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(RoomHeaderHeight + safeTop)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(RoomHeaderHeight + safeTop)
             .padding(start = 4.dp + safeStart, top = safeTop, end = 4.dp + safeEnd),
+    ) {
+    val narrow = maxWidth < 400.dp
+    Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         onMinimizePlayer?.let { minimize ->
-            IconButton(onClick = minimize) {
+            IconButton(onClick = minimize, modifier = Modifier.size(48.dp)) {
                 Icon(Lucide.ChevronDown, "返回主页", Modifier.size(28.dp), tint = contentColor)
             }
         }
         Column(
             modifier = Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onOpenMembers)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -141,49 +147,48 @@ internal fun RoomHeader(
         PlayerChatButton(
             unreadCount = chatUnreadCount,
             onClick = { onOpenRoute(AppRoute.Chat) },
+            modifier = Modifier.size(48.dp),
             iconAlpha = 0.92f,
         )
-        if (connected) {
-            IconButton(onClick = { onOpenRoute(AppRoute.Recommendations) }) {
+        if (connected && !narrow) {
+            IconButton(onClick = { onOpenRoute(AppRoute.Recommendations) }, modifier = Modifier.size(48.dp)) {
                 Icon(Lucide.Sparkles, "推荐点歌", Modifier.size(20.dp), tint = contentColor)
             }
         }
-        IconButton(onClick = { onOpenRoute(AppRoute.Search) }) {
+        IconButton(onClick = { onOpenRoute(AppRoute.Search) }, modifier = Modifier.size(48.dp)) {
             Icon(Lucide.Search, "搜索点歌", Modifier.size(20.dp), tint = contentColor)
         }
-        Box {
-            IconButton(onClick = { onMenuExpandedChange(true) }) {
-                Icon(Lucide.EllipsisVertical, "更多操作", Modifier.size(20.dp), tint = contentColor)
+        val queueIcon = ImageVector.vectorResource(R.drawable.ic_music_queue_music)
+        AppAnchorMenu(
+            expanded = menuExpanded,
+            onExpandedChange = onMenuExpandedChange,
+            icon = Lucide.EllipsisVertical,
+            contentDescription = "更多操作",
+            iconTint = contentColor,
+        ) {
+            if (connected && narrow) {
+                add(AppMenuItem("推荐点歌", Lucide.Sparkles) { onOpenRoute(AppRoute.Recommendations) })
             }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }) {
-                fun act(block: () -> Unit) {
-                    onMenuExpandedChange(false)
-                    block()
-                }
-                onEnterImmersive?.let { enter -> RoomMenuItem(Lucide.Maximize, "沉浸模式") { act(enter) } }
-                RoomMenuItem(Lucide.ListMusic, "播放队列") { act { onOpenRoute(AppRoute.Queue) } }
-                RoomMenuItem(Lucide.Flame, "热歌榜") { act { onOpenRoute(AppRoute.HotSongs) } }
-                onOpenLyricCalibration?.let { open -> RoomMenuItem(Lucide.SlidersHorizontal, "歌词校准") { act(open) } }
-                RoomMenuItem(Lucide.Settings, "房间与同步") { act { onOpenRoute(AppRoute.RoomInfo) } }
-                RoomMenuItem(Lucide.Share2, "分享房间") { act(viewModel::openRoomShare) }
-                RoomMenuItem(Lucide.Copy, "复制房间链接") { act(viewModel::copyRoomLink) }
-                RoomMenuItem(Lucide.Music, "音乐平台账号") { act { onOpenRoute(AppRoute.PlatformAccounts) } }
-                if (room.currentTrack != null) {
-                    RoomMenuItem(Lucide.Download, "下载当前歌曲") { act { onOpenRoute(AppRoute.Download) } }
-                }
-                RoomMenuItem(Lucide.LogOut, "离开房间", MiuixTheme.colorScheme.error) {
-                    act(viewModel::leaveRoom)
-                }
+            onEnterImmersive?.let { add(AppMenuItem("沉浸模式", Lucide.Maximize, onClick = it)) }
+            add(AppMenuItem("播放队列", queueIcon) { onOpenRoute(AppRoute.Queue) })
+            add(AppMenuItem("热歌榜", Lucide.Flame) { onOpenRoute(AppRoute.HotSongs) })
+            onOpenLyricCalibration?.let { add(AppMenuItem("歌词校准", Lucide.SlidersHorizontal, onClick = it)) }
+            add(AppMenuItem("房间与同步", Lucide.Settings) { onOpenRoute(AppRoute.RoomInfo) })
+            add(
+                AppMenuItem(
+                    "分享房间", Lucide.Share2,
+                    submenu = listOf(
+                        AppMenuItem("分享卡片", Lucide.Share2, onClick = onShare),
+                        AppMenuItem("复制房间链接", Lucide.Copy, onClick = onCopyLink),
+                    ),
+                ),
+            )
+            add(AppMenuItem("音乐平台账号", Lucide.Music) { onOpenRoute(AppRoute.PlatformAccounts) })
+            if (room.currentTrack != null) {
+                add(AppMenuItem("下载当前歌曲", Lucide.Download) { onOpenRoute(AppRoute.Download) })
             }
+            add(AppMenuItem("离开房间", Lucide.LogOut, destructive = true, onClick = onLeave))
         }
     }
-}
-
-@Composable
-private fun RoomMenuItem(icon: ImageVector, label: String, color: Color? = null, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label, color = color ?: MiuixTheme.colorScheme.onSurface) },
-        leadingIcon = { Icon(icon, null, tint = color ?: MiuixTheme.colorScheme.onSurface) },
-        onClick = onClick,
-    )
+    }
 }

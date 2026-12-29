@@ -153,9 +153,6 @@ internal fun LyricsPanel(
         }
 
         else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-            val alignPosition =
-                alignOverride
-                    ?: if (alignToTop) displaySettings.lyricAlignPosition else AmllCenteredAlignPosition
             // AMLL `index.css` (8vw up to a 768 wide viewport, max(5vh, 2.5vw) beyond it) taken at 0.8x for phones.
             val screen = LocalConfiguration.current
             val viewportFontSize =
@@ -168,9 +165,7 @@ internal fun LyricsPanel(
             val romanFontSize =
                 (mainFontSize * AmllRomanFontScale * displaySettings.lyricRomanFontScale).coerceAtLeast(10f)
             val backgroundFontSize = mainFontSize * AmllBackgroundFontScale
-            val hasDuetLines = remember(groups) {
-                groups.any { group -> group.main.isDuet }
-            }
+            val hasDuetLines = remember(groups) { amllHasDuetLines(groups) }
             val duetInset = if (hasDuetLines) {
                 maxWidth * AmllDuetInsetFraction
             } else {
@@ -181,6 +176,12 @@ internal fun LyricsPanel(
             val edgePadding = maxOf(8.dp, lineGap)
             val firstLineInset =
                 maxOf(edgePadding, maxHeight * AmllTopFadeEnd + lineGap)
+            // Lazy list offsets exclude the leading inset. The landscape anchor is in visible panel coordinates.
+            val alignPosition = when {
+                alignOverride != null && maxHeight > 0.dp -> (alignOverride - firstLineInset / maxHeight).coerceAtLeast(0f)
+                alignToTop -> displaySettings.lyricAlignPosition
+                else -> AmllCenteredAlignPosition
+            }
             val lastLineInset =
                 maxOf(edgePadding, maxHeight * (1f - AmllBottomFadeStart) + lineGap)
             val initialListIndex = remember(lyrics.trackId, groups) {
@@ -237,10 +238,13 @@ internal fun LyricsPanel(
                 measuredMainLyricGeometry = measuredMainLyricGeometry,
                 measuredLyricGroupBounds = measuredLyricGroupBounds,
             )
+            var seekSpringActive by remember(lyrics.trackId, groups) { mutableStateOf(false) }
             val visualSpringParameters = remember(
+                seekSpringActive,
                 groups,
                 focusedGroupIndex,
                 interlude,
+                timelineFrame.pastLastLine,
             ) {
                 val focusedGroup = groups.getOrNull(focusedGroupIndex) ?: groups.first()
                 amllLineSpringParameters(
@@ -248,6 +252,8 @@ internal fun LyricsPanel(
                     previousStartTimeMs =
                         groups.getOrNull(focusedGroupIndex - 1)?.startTimeMs,
                     stabilize = interlude != null,
+                    isSeeking = seekSpringActive,
+                    pastLastLine = timelineFrame.pastLastLine,
                 )
             }
             val lineTypography = remember(
@@ -263,7 +269,7 @@ internal fun LyricsPanel(
                     translationFontSize = translationFontSize,
                     romanFontSize = romanFontSize,
                     backgroundFontSize = backgroundFontSize,
-                    horizontalContentPadding = 20.dp,
+                    horizontalContentPadding = with(density) { (mainFontSize * 0.6f).sp.toDp() },
                     duetInset = duetInset,
                     backgroundGap = with(density) {
                         (mainFontSize * 0.3f).sp.toDp()
@@ -283,7 +289,7 @@ internal fun LyricsPanel(
                 }
             }
 
-            LaunchedEffect(listState, focusedListIndex, manualBrowseActive) {
+            LaunchedEffect(listState, focusedListIndex, manualBrowseActive, alignPosition, alignToTop, overscanPx) {
                 snapshotFlow {
                     visibleItemSizeSignature to listState.isScrollInProgress
                 }
@@ -313,9 +319,11 @@ internal fun LyricsPanel(
                 lyrics.trackId,
                 groups,
                 focusedListIndex,
+                timelineFrame.pastLastLine,
                 listItems.size,
                 timelineFrame.seekGeneration,
                 manualBrowseActive,
+                overscanPx,
                 alignPosition,
                 alignToTop,
                 isPlaying,
@@ -329,6 +337,7 @@ internal fun LyricsPanel(
                     val focusChanged = focusedGroupIndex != previousGroupIndex
                     val timelineDiscontinuity =
                         timelineFrame.seekGeneration != handledSeekGeneration
+                    seekSpringActive = timelineDiscontinuity
                     handledSeekGeneration = timelineFrame.seekGeneration
                     val shouldReset = shouldResetAmllFocus(
                         previousGroupIndex = previousGroupIndex,
@@ -341,6 +350,12 @@ internal fun LyricsPanel(
                     previousFocusedGroupIndex = focusedGroupIndex
 
                     if (shouldReset) {
+                        val resetSpring = amllLineSpringParameters(
+                            currentStartTimeMs = groups[focusedGroupIndex].startTimeMs,
+                            previousStartTimeMs = groups.getOrNull(focusedGroupIndex - 1)?.startTimeMs,
+                            stabilize = interlude != null,
+                            isSeeking = timelineDiscontinuity,
+                        )
                         cascade.clear()
                         val focusAlreadyVisible = listState.layoutInfo.visibleItemsInfo.any {
                             it.index == focusedListIndex
@@ -356,6 +371,8 @@ internal fun LyricsPanel(
                                 displaySettings.lyricSpringAnimation,
                             cascade = cascade,
                             stagger = false,
+                            stiffness = resetSpring.composeStiffness,
+                            dampingRatio = resetSpring.dampingRatio,
                             alignPosition = alignPosition,
                             alignToTop = alignToTop,
                             scrollMotion = scrollMotion,
@@ -376,10 +393,12 @@ internal fun LyricsPanel(
                         // spacing to finish layout before measuring the target.
                         withFrameNanos { }
                         val springParameters = amllLineSpringParameters(
+                            isSeeking = timelineDiscontinuity,
                             currentStartTimeMs = groups[focusedGroupIndex].startTimeMs,
                             previousStartTimeMs =
                                 groups.getOrNull(focusedGroupIndex - 1)?.startTimeMs,
-                            stabilize = interlude != null || !focusChanged,
+                            stabilize = interlude != null || (!focusChanged && !timelineFrame.pastLastLine),
+                            pastLastLine = timelineFrame.pastLastLine,
                         )
                         val aligned = listState.scrollFocusedItemToAdaptiveAnchor(
                             index = focusedListIndex,
@@ -406,7 +425,8 @@ internal fun LyricsPanel(
                         }
                     }
                     } finally {
-                        automaticScrollInProgress = false
+                        seekSpringActive = false
+                    automaticScrollInProgress = false
                     }
                 }
             }
@@ -578,7 +598,7 @@ internal fun LyricsPanel(
                         groupIndex = focusedGroupIndex,
                     ),
                     fontSize = mainFontSize,
-                    horizontalPaddingPx = with(density) { 20.dp.toPx() },
+                    horizontalPaddingPx = with(density) { lineTypography.horizontalContentPadding.toPx() },
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { translationY = cascade.offsetFor(focusedListIndex) },

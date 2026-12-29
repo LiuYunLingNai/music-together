@@ -1,6 +1,21 @@
 package io.github.yueby.musictogether.ui.designsystem
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassScrollableTabRow
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import androidx.compose.foundation.BorderStroke
@@ -8,14 +23,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,24 +73,25 @@ fun AppListItem(
     trailingContent: (@Composable () -> Unit)? = null,
     containerColor: Color = Color.Transparent,
     contentPadding: PaddingValues = PaddingValues(horizontal = AppSpacing.PageHorizontal, vertical = 8.dp),
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    onClickLabel: String? = null,
 ) {
-    Row(
-        modifier = modifier
-            .background(containerColor)
-            .heightIn(min = 56.dp)
-            .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
+    BasicComponent(
+        modifier = modifier.fillMaxWidth().background(containerColor),
+        startAction = leadingContent,
+        endActions = trailingContent?.let { action -> { action() } },
+        insideMargin = contentPadding,
+        onClick = onClick,
+        onClickLabel = onClickLabel,
+        enabled = enabled,
     ) {
-        leadingContent?.let { Box(Modifier.padding(end = 12.dp)) { it() } }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            headlineContent()
-            supportingContent?.let { supporting ->
-                CompositionLocalProvider(
-                    LocalContentColor provides MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                ) { supporting() }
-            }
+        headlineContent()
+        supportingContent?.let { supporting ->
+            CompositionLocalProvider(
+                LocalContentColor provides MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            ) { supporting() }
         }
-        trailingContent?.let { Box(Modifier.padding(start = 12.dp)) { it() } }
     }
 }
 
@@ -85,29 +101,44 @@ fun AppChip(
     label: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
-    leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
-    val container = if (selected) colors.primaryContainer else colors.surfaceContainer
-    val content = if (selected) colors.onPrimaryContainer else colors.onSurface
+    val selection by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(160),
+        label = "chipSelection",
+    )
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.semantics { this.selected = selected },
         shape = RoundedCornerShape(AppRadii.Chip),
-        color = container,
-        contentColor = content,
-        border = if (selected) null else BorderStroke(1.dp, colors.dividerLine),
+        color = lerp(colors.surfaceContainer, colors.primaryContainer, selection),
+        contentColor = lerp(colors.onSurface, colors.onPrimaryContainer, selection),
+        border = if (selection == 1f) null else BorderStroke(
+            1.dp,
+            colors.dividerLine.copy(alpha = colors.dividerLine.alpha * (1f - selection)),
+        ),
     ) {
-        Row(
-            Modifier.heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            leadingIcon?.let {
-                it()
-                Spacer(Modifier.width(6.dp))
-            }
-            label()
-        }
+        Box(
+            modifier = Modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .drawBehind {
+                    if (selection > 0f) {
+                        val halfWidth = 7.dp.toPx() * selection
+                        val y = size.height - 5.dp.toPx()
+                        drawLine(
+                            color = colors.onPrimaryContainer,
+                            start = Offset(center.x - halfWidth, y),
+                            end = Offset(center.x + halfWidth, y),
+                            strokeWidth = 2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            alpha = selection,
+                        )
+                    }
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) { label() }
     }
 }
 
@@ -140,20 +171,51 @@ fun AppTextAction(
     contentColor: Color = MiuixTheme.colorScheme.primary,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Button(
-        onClick = onClick,
-        modifier = modifier,
-        enabled = enabled,
-        minHeight = 40.dp,
-        colors = ButtonDefaults.buttonColors(
-            color = Color.Transparent,
-            disabledColor = Color.Transparent,
-            contentColor = contentColor,
-            disabledContentColor = contentColor.copy(alpha = 0.4f),
-        ),
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        content = content,
-    )
+    if (LocalInGlassSurface.current) {
+        val role = when {
+            contentColor == MiuixTheme.colorScheme.error -> top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Destructive
+            contentColor == MiuixTheme.colorScheme.primary -> top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Primary
+            else -> top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Normal
+        }
+        top.yukonga.miuix.kmp.glass.GlassDialogButton(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            role = role,
+            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            content = content,
+        )
+    } else {
+        Button(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            minHeight = 48.dp,
+            colors = ButtonDefaults.buttonColors(
+                color = Color.Transparent,
+                disabledColor = Color.Transparent,
+                contentColor = contentColor,
+                disabledContentColor = contentColor.copy(alpha = 0.4f),
+            ),
+            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            content = content,
+        )
+    }
+}
+
+internal val LocalInGlassSurface = staticCompositionLocalOf { false }
+
+@Composable
+internal fun AppGroupCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (LocalInGlassSurface.current) {
+        GlassCard(modifier = modifier, onClick = onClick, content = content)
+    } else {
+        Card(modifier = modifier, onClick = onClick, content = content)
+    }
 }
 
 /** Miuix `TabRow` fills its strip with `surface`, which is pure black in the dark scheme; keep it on the page colour. */
@@ -164,6 +226,43 @@ fun AppTabRow(
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val backdrop = LocalHeaderBackdrop.current
+    val glass = LocalPageGlassEnabled.current
+    if (glass && backdrop != null) {
+        if (tabs.size <= 3) {
+            GlassSegmentedTabRow(
+                tabs = tabs,
+                selectedIndex = selectedTabIndex,
+                onSelect = onTabSelected,
+                backdrop = backdrop,
+                modifier = modifier,
+                height = 48.dp,
+            )
+        } else {
+            GlassScrollableTabRow(
+                tabs = tabs,
+                selectedIndex = selectedTabIndex,
+                onSelect = onTabSelected,
+                backdrop = backdrop,
+                modifier = modifier,
+                contentPadding = PaddingValues(horizontal = 6.dp),
+                height = 48.dp,
+            )
+        }
+        return
+    }
+    if (glass) {
+        GlassScrollableTabRow(
+            tabs = tabs,
+            selectedIndex = selectedTabIndex,
+            onSelect = onTabSelected,
+            backdrop = null,
+            modifier = modifier,
+            contentPadding = PaddingValues(horizontal = 6.dp),
+            height = 48.dp,
+        )
+        return
+    }
     val page = LocalAppPageBackground.current.takeIf { it != Color.Unspecified } ?: MiuixTheme.colorScheme.background
     TabRow(
         tabs = tabs,

@@ -7,6 +7,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import io.github.yueby.musictogether.ui.player.LocalAmllMotionPolicy
+import io.github.yueby.musictogether.ui.player.rememberAmllMotionPolicy
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -17,11 +19,16 @@ import io.github.yueby.musictogether.model.BottomBarStyle
 import io.github.yueby.musictogether.model.PlayerDisplaySettings
 import io.github.yueby.musictogether.model.ThemeMode
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
+import top.yukonga.miuix.kmp.basic.SnackbarHost
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import androidx.compose.runtime.remember
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController as MiuixThemeController
 
+internal val LocalPageGlassEnabled = staticCompositionLocalOf { false }
 val LocalAppBlurEnabled = staticCompositionLocalOf { true }
 val LocalBottomBarStyle = staticCompositionLocalOf { BottomBarStyle.Floating }
 val LocalGlassBottomBarEnabled = staticCompositionLocalOf { true }
@@ -53,6 +60,7 @@ fun MusicTogetherTheme(
     pureBlackBackground: Boolean,
     dynamicColor: Boolean,
     appBlurEnabled: Boolean,
+    pageGlassEnabled: Boolean,
     bottomBarStyle: BottomBarStyle,
     glassBottomBar: Boolean,
     playerDisplaySettings: PlayerDisplaySettings,
@@ -86,8 +94,11 @@ fun MusicTogetherTheme(
         }
     }
 
+    val motionPolicy = rememberAmllMotionPolicy()
     CompositionLocalProvider(
+        LocalAmllMotionPolicy provides motionPolicy,
         LocalAppBlurEnabled provides appBlurEnabled,
+        LocalPageGlassEnabled provides (appBlurEnabled && pageGlassEnabled && isRuntimeShaderSupported()),
         LocalBottomBarStyle provides bottomBarStyle,
         LocalGlassBottomBarEnabled provides glassBottomBar,
         LocalPlayerDisplaySettings provides playerDisplaySettings,
@@ -103,6 +114,7 @@ fun MusicTogetherTheme(
             val scheme = MiuixTheme.colorScheme
             MiuixTheme(
                 colors = scheme.copy(
+                    surface = pageBackground,
                     surfaceContainer = raisedContainerColor(pageBackground, scheme.surfaceContainer, sharedContentColor, 0.06f),
                     surfaceContainerHigh = raisedContainerColor(pageBackground, scheme.surfaceContainerHigh, sharedContentColor, 0.10f),
                 ),
@@ -120,12 +132,18 @@ fun MusicTogetherTheme(
 @Composable
 fun AppScaffold(
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val appBackgroundColor = LocalAppPageBackground.current
-    MiuixScaffold(
-        modifier = modifier,
-        containerColor = if (appBackgroundColor == Color.Unspecified) MiuixTheme.colorScheme.background else appBackgroundColor,
-        content = content,
-    )
+    val fallbackSnackbarHostState = remember { SnackbarHostState() }
+    val hostState = snackbarHostState ?: fallbackSnackbarHostState
+    AppAnchorMenuHost {
+        MiuixScaffold(
+            modifier = modifier,
+            containerColor = if (appBackgroundColor == Color.Unspecified) MiuixTheme.colorScheme.background else appBackgroundColor,
+            snackbarHost = { SnackbarHost(hostState) },
+            content = content,
+        )
+    }
 }

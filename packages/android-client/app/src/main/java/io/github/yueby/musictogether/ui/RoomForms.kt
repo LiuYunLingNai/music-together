@@ -1,9 +1,7 @@
 package io.github.yueby.musictogether.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,24 +16,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
 import io.github.yueby.musictogether.model.ConnectionStatus
+import io.github.yueby.musictogether.model.RoomEntryKind
 import io.github.yueby.musictogether.ui.designsystem.AppButton
 import io.github.yueby.musictogether.ui.designsystem.AppTextField
-import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.RadioButton
+import io.github.yueby.musictogether.ui.designsystem.AppGroupCard
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -43,42 +40,36 @@ internal fun CreateRoomForm(state: AppState, viewModel: MusicTogetherViewModel) 
     var name by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var serverUrl by rememberSaveable { mutableStateOf(state.selectedServerUrl) }
-    var submitted by remember { mutableStateOf(false) }
+    val entry = state.roomEntry
+    val busy = entry.busy && entry.kind == RoomEntryKind.Create
+    val error = entry.error?.takeIf { entry.kind == RoomEntryKind.Create }
     val validServer = state.servers.any { it.url == serverUrl }
+    val canSubmit = validServer && !busy
+    val submit = {
+        if (canSubmit) viewModel.createRoomOnServer(serverUrl, name, password)
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
     ) {
         if (state.servers.size > 1) {
             SmallTitle(text = "服务器")
-            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            AppGroupCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 state.servers.forEach { server ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { serverUrl = server.url }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(selected = serverUrl == server.url, onClick = { serverUrl = server.url })
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                server.url.removePrefix("https://").removePrefix("http://"),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                when (server.status) {
-                                    ConnectionStatus.Connected -> "已连接"
-                                    ConnectionStatus.Connecting -> "连接中"
-                                    ConnectionStatus.Disconnected -> "未连接，创建时自动连接"
-                                },
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                    }
+                    RadioButtonPreference(
+                        title = server.url.removePrefix("https://").removePrefix("http://"),
+                        summary = when (server.status) {
+                            ConnectionStatus.Connected -> "已连接"
+                            ConnectionStatus.Connecting -> "连接中"
+                            ConnectionStatus.Disconnected -> "未连接，创建时自动连接"
+                        },
+                        selected = serverUrl == server.url,
+                        onClick = {
+                            serverUrl = server.url
+                            if (error != null) viewModel.clearRoomEntryError()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
@@ -86,18 +77,27 @@ internal fun CreateRoomForm(state: AppState, viewModel: MusicTogetherViewModel) 
         Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AppTextField(
                 value = name,
-                onValueChange = { name = it.take(30) },
+                onValueChange = {
+                    name = it.take(30)
+                    if (error != null) viewModel.clearRoomEntryError()
+                },
                 label = "房间名（可选）",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             )
             AppTextField(
                 value = password,
-                onValueChange = { password = it.take(32) },
+                onValueChange = {
+                    password = it.take(32)
+                    if (error != null) viewModel.clearRoomEntryError()
+                },
                 label = "密码（可选，留空即公开加入）",
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
             )
             Text(
                 "创建后你将成为房主，可在「房间与同步」里调整音质、可见性和权限。",
@@ -105,21 +105,21 @@ internal fun CreateRoomForm(state: AppState, viewModel: MusicTogetherViewModel) 
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+            if (error != null) {
+                Text(
+                    error,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.error,
+                )
+            }
             AppButton(
-                text = if (submitted) "正在创建…" else "创建房间",
-                onClick = {
-                    submitted = true
-                    viewModel.createRoomOnServer(serverUrl, name, password)
-                },
-                enabled = validServer && !submitted,
+                text = "创建房间",
+                onClick = submit,
+                enabled = validServer,
+                busy = busy,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
-        }
-    }
-    LaunchedEffect(submitted) {
-        if (submitted) {
-            delay(5_000)
-            submitted = false
         }
     }
 }
@@ -129,8 +129,12 @@ internal fun JoinRoomForm(state: AppState, viewModel: MusicTogetherViewModel) {
     var input by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
+    val entry = state.roomEntry
+    val busy = entry.busy && entry.kind == RoomEntryKind.Join
+    val error = entry.error?.takeIf { entry.kind == RoomEntryKind.Join }
+    val canSubmit = input.isNotBlank() && state.servers.isNotEmpty() && !busy
     val submit = {
-        if (input.isNotBlank()) viewModel.joinRoomInput(input.trim(), password)
+        if (canSubmit) viewModel.joinRoomInput(input.trim(), password)
     }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
@@ -140,7 +144,10 @@ internal fun JoinRoomForm(state: AppState, viewModel: MusicTogetherViewModel) {
     ) {
         AppTextField(
             value = input,
-            onValueChange = { input = it.take(512) },
+            onValueChange = {
+                input = it.take(512)
+                if (error != null) viewModel.clearRoomEntryError()
+            },
             label = "房间号或邀请链接",
             singleLine = true,
             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
@@ -148,13 +155,16 @@ internal fun JoinRoomForm(state: AppState, viewModel: MusicTogetherViewModel) {
         )
         AppTextField(
             value = password,
-            onValueChange = { password = it.take(32) },
+            onValueChange = {
+                password = it.take(32)
+                if (error != null) viewModel.clearRoomEntryError()
+            },
             label = "房间密码（没有可留空）",
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { submit() }),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
         )
         Text(
             "支持粘贴网页邀请链接、应用链接或直接输入房间号。",
@@ -162,10 +172,19 @@ internal fun JoinRoomForm(state: AppState, viewModel: MusicTogetherViewModel) {
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
+        if (error != null) {
+            Text(
+                error,
+                modifier = Modifier.padding(horizontal = 4.dp),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.error,
+            )
+        }
         AppButton(
             text = "加入房间",
             onClick = submit,
             enabled = input.isNotBlank() && state.servers.isNotEmpty(),
+            busy = busy,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
     }

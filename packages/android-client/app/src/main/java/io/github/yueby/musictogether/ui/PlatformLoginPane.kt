@@ -21,7 +21,15 @@ import androidx.compose.foundation.verticalScroll
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,7 +47,7 @@ import io.github.yueby.musictogether.model.QrLoginState
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
 import io.github.yueby.musictogether.ui.designsystem.appRaisedSurfaceColor
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import io.github.yueby.musictogether.ui.designsystem.AppGroupCard
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -111,7 +119,7 @@ private fun MiuixPlatformLoginCard(
     } else {
         "房间暂无人登录${platformLabel(platform)}"
     }
-    MiuixCard(Modifier.fillMaxWidth()) {
+    AppGroupCard(Modifier.fillMaxWidth()) {
         ArrowPreference(
             title = title,
             summary = if (displayedVipType > 0) "$roomSummary · ${vipLabel(displayedVipType, displayedVipLabel)}" else roomSummary,
@@ -158,15 +166,28 @@ private fun MiuixPlatformLoginCard(
 
 @Composable
 internal fun QrLoginDialog(qr: QrLoginState, viewModel: MusicTogetherViewModel) {
-    val bitmap = remember(qr.imageData) { qr.imageData?.let(::decodeDataImage) }
+    key(qr.platform, qr.key, qr.imageData) { QrDialogContent(qr, viewModel) }
+}
+
+@Composable
+private fun QrDialogContent(qr: QrLoginState, viewModel: MusicTogetherViewModel) {
+    val data = qr.imageData
+    val inline = data?.contains("base64,") == true
+    var imageFailed by remember { mutableStateOf(false) }
+    val bitmap by produceState<ImageBitmap?>(null, data) {
+        if (inline && data != null) {
+            value = withContext(Dispatchers.Default) { decodeDataImage(data) }
+            imageFailed = value == null
+        }
+    }
     val statusText = when (qr.status) {
-        800 -> "二维码已过期"
+        800 -> qr.message?.takeIf { it.isNotBlank() } ?: "二维码已过期"
         801 -> "等待扫码"
         802 -> "已扫码，请在手机上确认"
         803 -> "登录成功"
         else -> qr.message ?: if (qr.loading) "正在生成二维码…" else "二维码生成失败"
     }
-    val canRefresh = qr.status == 800 || (!qr.loading && qr.imageData == null)
+    val canRefresh = imageFailed || qr.status == 800 || (!qr.loading && qr.imageData == null)
     AppDialog(
         onDismissRequest = viewModel::closeQrLogin,
         title = "${platformLabel(qr.platform)}扫码登录",
@@ -174,7 +195,7 @@ internal fun QrLoginDialog(qr: QrLoginState, viewModel: MusicTogetherViewModel) 
         onConfirm = if (canRefresh) ({ viewModel.requestQrLogin(qr.platform) }) else viewModel::closeQrLogin,
         dismissText = if (canRefresh) "关闭" else null,
     ) {
-        val hasQrImage = !qr.loading && (bitmap != null || !qr.imageData.isNullOrBlank())
+        val hasQrImage = !qr.loading && !imageFailed && (bitmap != null || !qr.imageData.isNullOrBlank())
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -195,14 +216,16 @@ internal fun QrLoginDialog(qr: QrLoginState, viewModel: MusicTogetherViewModel) 
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    qr.loading -> CircularProgressIndicator()
+                    imageFailed -> Text("二维码加载失败，请重新获取", color = MiuixTheme.colorScheme.error)
+                    qr.loading || (inline && bitmap == null) -> CircularProgressIndicator()
                     bitmap != null -> Image(
-                        bitmap = bitmap,
+                        bitmap = requireNotNull(bitmap),
                         contentDescription = "登录二维码",
                         modifier = Modifier.fillMaxSize().padding(8.dp),
                     )
                     !qr.imageData.isNullOrBlank() -> AsyncImage(
                         model = qr.imageData,
+                        onError = { imageFailed = true },
                         contentDescription = "登录二维码",
                         modifier = Modifier.fillMaxSize().padding(8.dp),
                         contentScale = ContentScale.Fit,
@@ -215,7 +238,7 @@ internal fun QrLoginDialog(qr: QrLoginState, viewModel: MusicTogetherViewModel) 
                 }
             }
             Text(
-                statusText,
+                if (imageFailed) "二维码不可用" else statusText,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 style = MiuixTheme.textStyles.body2,

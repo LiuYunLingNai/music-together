@@ -14,6 +14,7 @@ class PlaylistBatchingTest {
     @Test
     fun `loads every page and removes cross page duplicates`() = runBlocking {
         val offsets = mutableListOf<Int>()
+        val loadedOffsets = mutableListOf<Int>()
         val loaded = loadCompletePlaylist(
             loadPage = { offset ->
                 offsets += offset
@@ -22,8 +23,10 @@ class PlaylistBatchingTest {
                     else -> PlaylistPage(listOf(track("2"), track("3")), total = 4, hasMore = false)
                 }
             },
+            onPageLoaded = { _, _, _, offset -> loadedOffsets += offset },
         )
 
+        assertEquals(listOf(2, 4), loadedOffsets)
         assertEquals(listOf(0, 2), offsets)
         assertEquals(listOf("1", "2", "3"), loaded.map { it.sourceId })
     }

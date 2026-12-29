@@ -8,18 +8,19 @@ import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.Heart
 import com.composables.icons.lucide.ListMusic
 import com.composables.icons.lucide.ListPlus
-import com.composables.icons.lucide.Play
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.github.yueby.musictogether.R
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.User
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -47,11 +48,14 @@ import io.github.yueby.musictogether.model.Track
 import io.github.yueby.musictogether.model.UserPlaylistAccess
 import io.github.yueby.musictogether.model.offlineDownloadKey
 import io.github.yueby.musictogether.model.queueIdentity
+import io.github.yueby.musictogether.ui.designsystem.AppButton
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
+import io.github.yueby.musictogether.ui.designsystem.AppModalBottomSheet
 import io.github.yueby.musictogether.ui.designsystem.AppRadii
 import io.github.yueby.musictogether.ui.designsystem.AppTextField
-import io.github.yueby.musictogether.ui.player.DropdownMenu
-import io.github.yueby.musictogether.ui.player.DropdownMenuItem
+import io.github.yueby.musictogether.ui.designsystem.AppAnchorMenu
+import io.github.yueby.musictogether.ui.designsystem.AppMenuItem
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -75,6 +79,7 @@ internal fun MusicTrackItem(
     highlightTopRank: Boolean = false,
     userPlaylistId: String? = null,
     multiLine: Boolean = false,
+    userPlaylistBusy: Boolean = false,
 ) {
     val inRoom = state.room != null
     val added = inRoom && track.queueIdentity() in queueKeys
@@ -82,74 +87,75 @@ internal fun MusicTrackItem(
     val onRowClick = rememberHapticClick {
         if (inRoom) viewModel.addTrack(track) else menuOpen = true
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onRowClick)
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        index?.let { rank ->
-            val topRank = highlightTopRank && rank <= 3
-            Text(
-                text = rank.toString(),
-                modifier = Modifier.widthIn(min = 28.dp).padding(end = 8.dp),
-                textAlign = TextAlign.Center,
-                style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
-                fontWeight = if (topRank) FontWeight.Bold else FontWeight.Medium,
-                color = if (topRank) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
-        }
-        TrackCover(track = track, size = 48.dp, cornerRadius = AppRadii.CoverMedium)
-        Column(
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                track.title,
-                maxLines = if (multiLine) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Medium,
-                color = if (added) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                TrackPlatformBadge(track.source)
-                if (track.vip) TrackVipBadge()
-                Text(
-                    listOf(track.artist.joinToString(" / "), track.album).filter { it.isNotBlank() }.joinToString(" · "),
-                    maxLines = if (multiLine) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
+    BasicComponent(
+        modifier = modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        onClick = onRowClick,
+        startAction = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                index?.let { rank ->
+                    val topRank = highlightTopRank && rank <= 3
+                    Text(
+                        text = rank.toString(),
+                        modifier = Modifier.widthIn(min = 28.dp).padding(end = 8.dp),
+                        textAlign = TextAlign.Center,
+                        style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = if (topRank) FontWeight.Bold else FontWeight.Medium,
+                        color = if (topRank) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
+                }
+                TrackCover(track = track, size = 48.dp, cornerRadius = AppRadii.CoverMedium)
             }
-        }
-        if (inRoom) {
-            IconButton(onClick = { viewModel.addTrack(track) }, enabled = !added) {
-                Icon(
-                    if (added) Lucide.Check else Lucide.ListPlus,
-                    contentDescription = if (added) "已在队列" else "点歌",
-                    tint = if (added) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
-                )
-            }
-        }
-        Box {
-            IconButton(onClick = { menuOpen = true }) {
-                Icon(Lucide.EllipsisVertical, "更多操作", tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
+        },
+        endActions = {
+            if (inRoom) {
+                IconButton(onClick = { viewModel.addTrack(track) }, enabled = !added) {
+                    Icon(
+                        if (added) Lucide.Check else Lucide.ListPlus,
+                        contentDescription = if (added) "已在队列" else "点歌",
+                        tint = if (added) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
+                    )
+                }
             }
             TrackActionsMenu(
                 expanded = menuOpen,
-                onDismiss = { menuOpen = false },
+                onExpandedChange = { menuOpen = it },
                 track = track,
                 state = state,
                 viewModel = viewModel,
                 added = added,
                 userPlaylistId = userPlaylistId,
+                userPlaylistBusy = userPlaylistBusy,
             )
-        }
-    }
+        },
+        content = {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    track.title,
+                    maxLines = if (multiLine) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MiuixTheme.textStyles.body1,
+                    fontWeight = FontWeight.Medium,
+                    color = if (added) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    TrackPlatformBadge(track.source)
+                    if (track.vip) TrackVipBadge()
+                    Text(
+                        listOf(track.artist.joinToString(" / "), track.album).filter { it.isNotBlank() }.joinToString(" · "),
+                        maxLines = if (multiLine) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -171,95 +177,62 @@ private fun TrackVipBadge() {
 @Composable
 private fun TrackActionsMenu(
     expanded: Boolean,
-    onDismiss: () -> Unit,
+    onExpandedChange: (Boolean) -> Unit,
     track: Track,
     state: AppState,
     viewModel: MusicTogetherViewModel,
     added: Boolean,
     userPlaylistId: String?,
+    userPlaylistBusy: Boolean = false,
 ) {
     val navigator = LocalAppNavigator.current
-    val inRoom = state.room != null
-    val downloadKey = track.offlineDownloadKey()
-    val downloaded = state.offlineLibrary.tracks.any { it.key == downloadKey }
-    val download = state.offlineLibrary.downloads[downloadKey]
     var pickPlaylist by remember { mutableStateOf(false) }
-    val artistId = track.artistIds.firstOrNull()?.takeIf { track.source == CatalogSourceName }
+    val queueIcon = ImageVector.vectorResource(R.drawable.ic_music_playlist_play)
+    val playIcon = ImageVector.vectorResource(R.drawable.ic_music_play_arrow)
 
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        fun act(block: () -> Unit) {
-            onDismiss()
-            block()
-        }
+    AppAnchorMenu(
+        expanded = expanded,
+        onExpandedChange = onExpandedChange,
+        icon = Lucide.EllipsisVertical,
+        contentDescription = "更多操作",
+        iconTint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+    ) {
+        val inRoom = state.room != null
+        val downloadKey = track.offlineDownloadKey()
+        val downloaded = state.offlineLibrary.tracks.any { it.key == downloadKey }
+        val download = state.offlineLibrary.downloads[downloadKey]
+        val artistId = track.artistIds.firstOrNull()?.takeIf { track.source == CatalogSourceName }
         if (inRoom) {
-            DropdownMenuItem(
-                text = { Text(if (added) "已在播放队列" else "点歌") },
-                leadingIcon = { Icon(Lucide.ListMusic, null) },
-                enabled = !added,
-                onClick = { act { viewModel.addTrack(track) } },
-            )
-            DropdownMenuItem(
-                text = { Text("下一首播放") },
-                leadingIcon = { Icon(Lucide.ArrowUpToLine, null) },
-                enabled = !added,
-                onClick = { act { viewModel.insertAfterCurrent(track) } },
-            )
+            add(AppMenuItem(if (added) "已在播放队列" else "点歌", queueIcon, enabled = !added) { viewModel.addTrack(track) })
+            add(AppMenuItem("下一首播放", Lucide.ArrowUpToLine, enabled = !added) { viewModel.insertAfterCurrent(track) })
         } else if (downloaded) {
-            DropdownMenuItem(
-                text = { Text("播放本地文件") },
-                leadingIcon = { Icon(Lucide.Play, null) },
-                onClick = { act { viewModel.playDownloadedTrack(track) } },
-            )
+            add(AppMenuItem("播放本地文件", playIcon) { viewModel.playDownloadedTrack(track) })
         }
-        DropdownMenuItem(
-            text = {
-                Text(
-                    when {
-                        downloaded -> "已下载"
-                        download?.progressPercent != null -> "下载中 ${download.progressPercent}%"
-                        download != null -> "下载中"
-                        else -> "下载"
-                    },
-                )
-            },
-            leadingIcon = {
-                when {
-                    downloaded -> Icon(Lucide.Check, null, tint = MiuixTheme.colorScheme.primary)
-                    download != null -> CircularProgressIndicator(
-                        progress = (download.progressPercent ?: 0) / 100f,
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                    )
-                    else -> Icon(Lucide.Download, null)
-                }
-            },
-            enabled = !downloaded && download == null,
-            onClick = { act { viewModel.downloadTrack(track) } },
+        add(
+            AppMenuItem(
+                text = when {
+                    downloaded -> "已下载"
+                    download?.progressPercent != null -> "下载中 ${download.progressPercent}%"
+                    download != null -> "下载中"
+                    else -> "下载"
+                },
+                icon = if (downloaded) Lucide.Check else Lucide.Download,
+                enabled = !downloaded && download == null,
+                progress = download?.let { (it.progressPercent ?: 0) / 100f },
+            ) { viewModel.downloadTrack(track) },
         )
-        DropdownMenuItem(
-            text = { Text("添加到歌单") },
-            leadingIcon = { Icon(Lucide.ListPlus, null) },
-            onClick = { act { pickPlaylist = true } },
-        )
+        add(AppMenuItem("添加到歌单", Lucide.ListPlus) { pickPlaylist = true })
         if (inRoom && track.source == CatalogSourceName) {
-            DropdownMenuItem(
-                text = { Text("收藏到网易云") },
-                leadingIcon = { Icon(Lucide.Heart, null) },
-                onClick = { act { viewModel.likeTrack(track) } },
-            )
+            add(AppMenuItem("收藏到网易云", Lucide.Heart) { viewModel.likeTrack(track) })
         }
         artistId?.let { id ->
-            DropdownMenuItem(
-                text = { Text("查看歌手") },
-                leadingIcon = { Icon(Lucide.User, null) },
-                onClick = { act { navigator.openArtist(track.source, id) } },
-            )
+            add(AppMenuItem("查看歌手", Lucide.User) { navigator.openArtist(track.source, id) })
         }
         userPlaylistId?.let { playlistId ->
-            DropdownMenuItem(
-                text = { Text("从歌单移除", color = MiuixTheme.colorScheme.error) },
-                leadingIcon = { Icon(Lucide.Trash2, null, tint = MiuixTheme.colorScheme.error) },
-                onClick = { act { viewModel.removeFromUserPlaylist(playlistId, track) } },
+            add(
+                AppMenuItem("从歌单移除", Lucide.Trash2, enabled = !userPlaylistBusy, destructive = true) {
+                    viewModel.removeFromUserPlaylist(playlistId, track)
+                },
             )
         }
     }
@@ -285,6 +258,8 @@ internal fun AddToUserPlaylistDialog(
     val navigator = LocalAppNavigator.current
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var createError by remember { mutableStateOf<String?>(null) }
+    var addError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { viewModel.loadUserPlaylists() }
 
     if (playlists.access == UserPlaylistAccess.RequiresPassword) {
@@ -305,77 +280,134 @@ internal fun AddToUserPlaylistDialog(
         return
     }
 
-    AppDialog(
-        title = if (creating) "新建歌单" else "添加到歌单",
-        onDismissRequest = onDismiss,
-        confirmText = if (creating) "创建并添加" else "新建歌单",
-        confirmEnabled = !playlists.busy && (!creating || name.isNotBlank()),
-        onConfirm = {
-            if (creating) {
-                viewModel.createUserPlaylist(name, tracks)
-                onDismiss()
-            } else {
-                creating = true
+    if (creating) {
+        AppDialog(
+            title = "新建歌单",
+            onDismissRequest = { if (!playlists.busy) onDismiss() },
+            confirmText = if (playlists.busy) "处理中…" else "创建并添加",
+            confirmEnabled = !playlists.busy && name.isNotBlank(),
+            onConfirm = {
+                viewModel.createUserPlaylist(
+                    name = name,
+                    initialTracks = tracks,
+                    onCreated = {
+                        createError = null
+                        onDismiss()
+                    },
+                    onError = { message -> createError = message },
+                )
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTextField(
+                    value = name,
+                    onValueChange = { name = it.take(100) },
+                    label = "歌单名称",
+                    enabled = !playlists.busy,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                createError?.let { message ->
+                    Text(
+                        message,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                }
             }
-        },
+        }
+        return
+    }
+
+    AppModalBottomSheet(
+        onDismissRequest = { if (!playlists.busy) onDismiss() },
+        title = "添加到歌单",
     ) {
-        when {
-            creating -> AppTextField(
-                value = name,
-                onValueChange = { name = it.take(100) },
-                label = "歌单名称",
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+        addError?.let { message ->
+            Text(
+                message,
+                color = MiuixTheme.colorScheme.error,
+                style = MiuixTheme.textStyles.body2,
             )
+        }
+        when {
             playlists.loading && playlists.playlists.isEmpty() -> Box(
                 Modifier.fillMaxWidth().padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) { CircularProgressIndicator() }
-            playlists.error != null && playlists.playlists.isEmpty() -> Text(
-                playlists.error.orEmpty(),
-                color = MiuixTheme.colorScheme.error,
-            )
+            playlists.error != null && playlists.playlists.isEmpty() -> Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    playlists.error.orEmpty(),
+                    color = MiuixTheme.colorScheme.error,
+                )
+                AppButton(
+                    text = "重试加载歌单",
+                    onClick = {
+                        addError = null
+                        viewModel.loadUserPlaylists(force = true)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !playlists.busy,
+                    primary = false,
+                )
+            }
             playlists.playlists.isEmpty() -> Text(
                 "还没有歌单，先新建一个吧。",
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+            else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
                 items(playlists.playlists, key = { it.id }) { playlist ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                viewModel.addToUserPlaylist(playlist.id, tracks)
-                                onDismiss()
+                    BasicComponent(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)),
+                        insideMargin = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                        enabled = !playlists.busy,
+                        onClick = {
+                            addError = null
+                            viewModel.addToUserPlaylist(
+                                id = playlist.id,
+                                tracks = tracks,
+                                onSuccess = { onDismiss() },
+                                onError = { message -> addError = message },
+                            )
+                        },
+                        startAction = { UserPlaylistCover(playlist.cover, size = 40.dp) },
+                        endActions = { Icon(Lucide.Plus, null, tint = MiuixTheme.colorScheme.onSurfaceVariantActions) },
+                        content = {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    playlist.name,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MiuixTheme.textStyles.body1,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    "${playlist.trackCount} 首",
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
                             }
-                            .padding(horizontal = 4.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        UserPlaylistCover(playlist.cover, size = 40.dp)
-                        Column(
-                            Modifier.weight(1f).padding(start = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                playlist.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MiuixTheme.textStyles.body1,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                "${playlist.trackCount} 首",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                        Icon(Lucide.Plus, null, tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
-                    }
+                        },
+                    )
                 }
             }
         }
+        AppButton(
+            text = "新建歌单",
+            onClick = {
+                createError = null
+                creating = true
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            enabled = !playlists.busy,
+            primary = playlists.playlists.isEmpty(),
+        )
     }
 }
 
@@ -385,22 +417,34 @@ internal fun NameInputDialog(
     initialValue: String,
     confirmText: String,
     onDismiss: () -> Unit,
+    busy: Boolean = false,
+    error: String? = null,
     onConfirm: (String) -> Unit,
 ) {
     var value by remember(initialValue) { mutableStateOf(initialValue) }
     AppDialog(
         title = title,
-        onDismissRequest = onDismiss,
-        confirmText = confirmText,
-        confirmEnabled = value.isNotBlank(),
+        onDismissRequest = { if (!busy) onDismiss() },
+        confirmText = if (busy) "处理中…" else confirmText,
+        confirmEnabled = !busy && value.isNotBlank(),
         onConfirm = { onConfirm(value.trim()) },
     ) {
-        AppTextField(
-            value = value,
-            onValueChange = { value = it.take(100) },
-            label = "歌单名称",
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppTextField(
+                value = value,
+                onValueChange = { value = it.take(100) },
+                label = "歌单名称",
+                enabled = !busy,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            error?.let { message ->
+                Text(
+                    message,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.error,
+                )
+            }
+        }
     }
 }

@@ -1,5 +1,6 @@
 package io.github.yueby.musictogether.ui.player
 
+import io.github.yueby.musictogether.lyrics.AmllInterludeMinimumDurationMs
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -27,6 +28,7 @@ internal data class AmllTimelineFrame(
     val focusDirection: Int = 0,
     val interlude: AmllInterlude? = null,
     val seekGeneration: Int = 0,
+    val pastLastLine: Boolean = false,
 )
 
 internal data class AmllPlaybackTimeline(
@@ -114,6 +116,7 @@ internal fun advanceAmllTimelineFrame(
 
     return AmllTimelineFrame(
         hotGroupIndices = hot,
+        pastLastLine = hot.isEmpty() && groups.all { positionMs >= it.endTimeMs },
         bufferedGroupIndices = buffered,
         focusedGroupIndex = focused,
         focusDirection = direction,
@@ -212,7 +215,7 @@ internal fun nextAmllTimelineBoundaryMs(
         include(group.endTimeMs)
         val previousEnd = groups.getOrNull(index - 1)?.endTimeMs ?: 0L
         val interludeEnd = group.startTimeMs - 250L
-        if (interludeEnd - previousEnd >= 4_000L) include(interludeEnd)
+        if (interludeEnd - previousEnd >= AmllInterludeMinimumDurationMs) include(interludeEnd)
     }
     return next
 }

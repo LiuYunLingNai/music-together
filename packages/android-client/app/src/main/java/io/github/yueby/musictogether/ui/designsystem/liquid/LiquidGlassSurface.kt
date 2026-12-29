@@ -14,6 +14,7 @@ import androidx.compose.ui.util.lerp
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** The navigation capsule's glass recipe, so every dock component reads as one material. */
@@ -49,13 +50,16 @@ internal fun Modifier.liquidGlassSurface(
                     refractionAmount = 24.dp.toPx(),
                 )
             },
-            highlight = { highlight.copy(alpha = 0.75f) },
             layerBlock = {
                 val s = lerp(1f, 1f + 10.dp.toPx() / size.width.coerceAtLeast(1f), pressProgress())
                 scaleX = s
                 scaleY = s
             },
             onDrawSurface = { drawRect(tint) },
+        ).edgeStroke(
+            shape = shape,
+            stroke = { highlight },
+            alpha = { 0.75f },
         )
     }
 }

@@ -21,7 +21,10 @@ class AppSettingsModelTest {
     }
 
     @Test
-    fun floatingBottomBar_isUsedForFloatingBottomBarOnly() {
+    fun glassBottomBar_hasItsOwnPreferenceAndSharesFloatingInsets() {
+        assertEquals(BottomBarStyle.Glass, BottomBarStyle.fromPreferenceValue("glass"))
+        assertEquals(BottomBarStyle.Floating, BottomBarStyle.fromPreferenceValue("unknown"))
+        assertEquals(true, usesFloatingBottomBar(BottomBarStyle.Glass))
         assertEquals(true, usesFloatingBottomBar(BottomBarStyle.Floating))
         assertEquals(false, usesFloatingBottomBar(BottomBarStyle.Standard))
     }

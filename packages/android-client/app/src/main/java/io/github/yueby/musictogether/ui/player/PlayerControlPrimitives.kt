@@ -12,11 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -57,12 +52,14 @@ internal fun StageButton(
     enabled: Boolean = true,
     pressScale: Float = 0.9f,
     background: Color = Color.Transparent,
+    classicFeedback: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val animatePress = !classicFeedback || rememberAmllMotionPolicy().expensiveEffectsEnabled
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) pressScale else 1f,
+        targetValue = if (pressed && enabled && animatePress) pressScale else 1f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 600f),
         label = "stage-button-press",
     )
@@ -71,7 +68,7 @@ internal fun StageButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (enabled) 1f else 0.5f
+                alpha = if (!enabled) 0.5f else if (classicFeedback && pressed && !animatePress) 0.7f else 1f
             }
             .background(background, CircleShape)
             .clickable(
@@ -143,30 +140,5 @@ internal fun DropdownMenu(
         onDismissRequest = onDismissRequest,
     ) {
         ListPopupColumn(content = content)
-    }
-}
-
-@Composable
-internal fun DropdownMenuItem(
-    text: @Composable () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    leadingIcon: (@Composable () -> Unit)? = null,
-    enabled: Boolean = true,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
-            .clickable(enabled = enabled, onClick = onClick)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
-            .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        leadingIcon?.let { icon ->
-            Box(Modifier.padding(end = 12.dp), contentAlignment = Alignment.Center) { icon() }
-        }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { text() }
     }
 }

@@ -1,7 +1,6 @@
 package io.github.yueby.musictogether.ui
 
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Sparkles
@@ -11,6 +10,7 @@ import io.github.yueby.musictogether.ui.designsystem.AppListErrorFooter
 import io.github.yueby.musictogether.ui.designsystem.AppListLoadingFooter
 import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
 import io.github.yueby.musictogether.ui.designsystem.AppSpacing
+import io.github.yueby.musictogether.ui.designsystem.AppTabRow
 import io.github.yueby.musictogether.ui.designsystem.AppTextAction
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -26,8 +26,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.runtime.Composable
@@ -38,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
@@ -102,24 +104,26 @@ internal fun PersonalRecommendations(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(platforms, key = { it }) { platform ->
-                            val selected = selectedPlatform == platform
                             AppChip(
-                                selected = selected,
+                                selected = selectedPlatform == platform,
                                 onClick = { selectedPlatform = platform },
                                 label = { Text(platformLabel(platform), style = MiuixTheme.textStyles.body2, maxLines = 1) },
-                                leadingIcon = if (selected) {
-                                    { Icon(Lucide.Sparkles, null, Modifier.size(16.dp)) }
-                                } else {
-                                    null
-                                },
                             )
                         }
                     }
-                    IconButton(
+                    val refreshing = state.recommendationsLoading || state.recommendationsLoadingMore
+                    HapticIconButton(
                         onClick = viewModel::loadRecommendations,
-                        enabled = !state.recommendationsLoading && !state.recommendationsLoadingMore,
+                        enabled = !refreshing,
                     ) {
-                        Icon(Lucide.RefreshCw, "刷新推荐", Modifier.size(20.dp))
+                        if (refreshing) {
+                            CircularProgressIndicator(
+                                Modifier.size(20.dp).semantics { contentDescription = "正在刷新推荐" },
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Lucide.RefreshCw, "刷新推荐", Modifier.size(20.dp))
+                        }
                     }
                 }
                 RecommendationContent(selectedRecommendation, state, viewModel, contentPadding)
@@ -147,33 +151,12 @@ private fun RecommendationContent(
     var tencentView by remember(recommendation.platform) { mutableStateOf("tracks") }
     Column(Modifier.fillMaxSize()) {
         if (recommendation.platform == "tencent") {
-            Row(
+            AppTabRow(
+                tabs = listOf("雷达歌曲", "推荐歌单"),
+                selectedTabIndex = if (tencentView == "playlists") 1 else 0,
+                onTabSelected = { tencentView = if (it == 0) "tracks" else "playlists" },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.PageHorizontal, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val tracksSelected = tencentView == "tracks"
-                val playlistsSelected = tencentView == "playlists"
-                AppChip(
-                    selected = tracksSelected,
-                    onClick = { tencentView = "tracks" },
-                    label = { Text("雷达歌曲", style = MiuixTheme.textStyles.body2, maxLines = 1) },
-                    leadingIcon = if (tracksSelected) {
-                        { Icon(Lucide.Check, null, Modifier.size(16.dp)) }
-                    } else {
-                        null
-                    },
-                )
-                AppChip(
-                    selected = playlistsSelected,
-                    onClick = { tencentView = "playlists" },
-                    label = { Text("推荐歌单", style = MiuixTheme.textStyles.body2, maxLines = 1) },
-                    leadingIcon = if (playlistsSelected) {
-                        { Icon(Lucide.Check, null, Modifier.size(16.dp)) }
-                    } else {
-                        null
-                    },
-                )
-            }
+            )
         }
         val showTracks = recommendationShowsTracks(recommendation, tencentView)
         Box(Modifier.weight(1f)) {

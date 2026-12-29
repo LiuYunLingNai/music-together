@@ -3,7 +3,7 @@ package io.github.yueby.musictogether.ui
 import io.github.yueby.musictogether.ui.designsystem.AppSemanticColors
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Card
+import io.github.yueby.musictogether.ui.designsystem.AppGroupCard
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Globe
 import com.composables.icons.lucide.Monitor
@@ -18,18 +18,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +65,7 @@ internal fun MembersPane(
     onSetRole: (String, String) -> Unit,
     onKick: (String, Boolean) -> Unit,
     onUnban: (String) -> Unit,
+    contentPadding: PaddingValues = PaddingValues(),
     onClose: (() -> Unit)? = null,
 ) {
     var confirmation by remember(room.id) { mutableStateOf<MemberAction?>(null) }
@@ -90,7 +90,7 @@ internal fun MembersPane(
                 fontWeight = FontWeight.SemiBold,
             )
             onClose?.let { close ->
-                IconButton(onClick = close) {
+                HapticIconButton(onClick = close, modifier = Modifier.size(48.dp)) {
                     Icon(Lucide.X, contentDescription = "关闭成员列表")
                 }
             }
@@ -99,51 +99,47 @@ internal fun MembersPane(
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().overScrollVertical(),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(
+                top = contentPadding.calculateTopPadding() + 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 24.dp,
+            ),
         ) {
             item(key = "members") {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            AppGroupCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             members.forEachIndexed { index, member ->
                 if (index > 0) HorizontalDivider(Modifier.padding(start = 66.dp))
                 val canEditRole = canManageRoles &&
                     !member.isServerAdmin &&
                     member.role != "owner" &&
                     member.id != userId
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MemberAvatar(member, room.creatorId)
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    member.nickname,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 14.sp,
-                                )
-                                if (member.id == userId) {
-                                    Text(
-                                        "你",
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MiuixTheme.colorScheme.secondaryContainer)
-                                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                                        color = MiuixTheme.colorScheme.onSecondaryContainer,
-                                        fontSize = 11.sp,
-                                    )
-                                }
-                            }
-                            MemberClients(member)
+                val canKick = canKickRoomMember(room, userId, member, canManageRoles)
+                val kickActions: (@Composable () -> Unit)? = if (canKick) {
+                    {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AppButton(
+                                text = "移出",
+                                onClick = { confirmation = MemberAction(member.id, member.nickname, false) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                primary = false,
+                            )
+                            AppButton(
+                                text = "移出并封禁",
+                                onClick = { confirmation = MemberAction(member.id, member.nickname, true) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                primary = false,
+                            )
                         }
+                    }
+                } else {
+                    null
+                }
+                BasicComponent(
+                    modifier = Modifier.fillMaxWidth(),
+                    startAction = { MemberAvatar(member, room.creatorId) },
+                    endActions = {
                         if (canEditRole) {
                             AdminRoleSwitch(
                                 member = member,
@@ -154,13 +150,35 @@ internal fun MembersPane(
                         } else {
                             MemberRoleLabel(member)
                         }
-                    }
-                    if (canKickRoomMember(room, userId, member, canManageRoles)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AppButton("移出", { confirmation = MemberAction(member.id, member.nickname, false) }, primary = false)
-                            AppButton("移出并封禁", { confirmation = MemberAction(member.id, member.nickname, true) }, primary = false)
+                    },
+                    bottomAction = kickActions,
+                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    onClick = null,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            member.nickname,
+                            modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 14.sp,
+                        )
+                        if (member.id == userId) {
+                            Text(
+                                "你",
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MiuixTheme.colorScheme.secondaryContainer)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                color = MiuixTheme.colorScheme.onSecondaryContainer,
+                                fontSize = 11.sp,
+                            )
                         }
                     }
+                    MemberClients(member)
                 }
             }
             }
@@ -179,16 +197,22 @@ internal fun MembersPane(
                 } else if (banned.isNotEmpty()) {
                     item(key = "bans-title") { SmallTitle("已封禁成员") }
                     item(key = "bans") {
-                        Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        AppGroupCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                             banned.forEachIndexed { index, ban ->
                                 if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(ban.nickname, Modifier.weight(1f))
-                                    AppButton("解封", { confirmation = MemberAction(ban.id, ban.nickname, null) }, primary = false)
-                                }
+                                BasicComponent(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    title = ban.nickname,
+                                    endActions = {
+                                        AppButton(
+                                            text = "解封",
+                                            onClick = { confirmation = MemberAction(ban.id, ban.nickname, null) },
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                            primary = false,
+                                        )
+                                    },
+                                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                )
                             }
                         }
                     }
@@ -294,6 +318,7 @@ private fun MemberRoleLabel(member: RoomMember) {
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         fontSize = 12.sp,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -302,6 +327,7 @@ private fun AdminRoleSwitch(member: RoomMember, onCheckedChange: (Boolean) -> Un
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             "管理员",
+            maxLines = 1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             fontSize = 11.sp,
         )
@@ -309,7 +335,7 @@ private fun AdminRoleSwitch(member: RoomMember, onCheckedChange: (Boolean) -> Un
             checked = member.role == "admin",
             onCheckedChange = onCheckedChange,
             modifier = Modifier
-                .scale(0.82f)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .semantics {
                     contentDescription = "设置${member.nickname}为管理员"
                 },

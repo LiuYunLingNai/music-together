@@ -126,14 +126,8 @@ internal fun amllBackgroundHeightContribution(
     revealProgress: Float,
 ): Int = (backgroundHeight * revealProgress.coerceIn(0f, 1f)).roundToInt()
 
-internal fun amllDuetInsetFractions(
-    hasDuetLines: Boolean,
-    isDuet: Boolean,
-): Pair<Float, Float> = when {
-    !hasDuetLines -> 0f to 0f
-    isDuet -> AmllDuetInsetFraction to 0f
-    else -> 0f to AmllDuetInsetFraction
-}
+internal fun amllHasDuetLines(groups: List<io.github.yueby.musictogether.lyrics.AmllLyricGroup>): Boolean =
+    groups.any { it.main.isDuet || it.background?.isDuet == true }
 
 internal fun amllGroupTargetAlpha(active: Boolean): Float =
     if (active) AmllActiveGroupAlpha else 1f

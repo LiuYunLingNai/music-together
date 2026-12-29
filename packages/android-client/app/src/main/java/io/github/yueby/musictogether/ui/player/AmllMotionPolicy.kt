@@ -41,10 +41,12 @@ internal fun amllMotionPolicy(
     )
 }
 
+internal val LocalAmllMotionPolicy = androidx.compose.runtime.compositionLocalOf<AmllMotionPolicy?> { null }
 internal val LocalAmllExpensiveEffectsEnabled = staticCompositionLocalOf { true }
 
 @Composable
 internal fun rememberAmllMotionPolicy(): AmllMotionPolicy {
+    LocalAmllMotionPolicy.current?.let { return it }
     val context = LocalContext.current
     val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     var powerSaveMode by remember(powerManager) {

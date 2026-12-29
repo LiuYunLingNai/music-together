@@ -1,5 +1,6 @@
 package io.github.yueby.musictogether.ui.player
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -16,10 +17,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import io.github.yueby.musictogether.lyrics.AmllInterlude
+import io.github.yueby.musictogether.lyrics.AmllInterludeMinimumDurationMs
 import kotlin.math.PI
-import kotlin.math.ceil
-import kotlin.math.pow
+import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal const val AmllInterludeDotSizeScale = 0.62f
 internal const val AmllInterludeLineGapScale = 0.4f
@@ -32,6 +35,13 @@ internal data class AmllInterludeVisualState(
     val dotAlphas: List<Float>,
 )
 
+private val DotLight = CubicBezierEasing(0.56f, 0.01f, 0.45f, 1f)
+private val DotEntrance = CubicBezierEasing(0.59f, 0.02f, 0.07f, 1f)
+private val DotExpand = CubicBezierEasing(0.14f, 0.06f, 0.25f, 1f)
+private val DotShrink = CubicBezierEasing(0.29f, 0.03f, 1f, 0.38f)
+private val DotExit = CubicBezierEasing(0.43f, 0.08f, 0.83f, 0.31f)
+private val StaticInterlude = AmllInterludeVisualState(0.7f, listOf(0.75f, 0.75f, 0.75f))
+
 internal fun amllInterludeVisualState(
     interlude: AmllInterlude,
     positionMs: Float,
@@ -39,31 +49,34 @@ internal fun amllInterludeVisualState(
     val duration = (interlude.endTimeMs - interlude.startTimeMs).coerceAtLeast(1L).toFloat()
     val elapsed = (positionMs - interlude.startTimeMs).coerceIn(0f, duration)
     val remaining = (duration - elapsed).coerceAtLeast(0f)
-    val dotTimeline = (duration - 750f).coerceAtLeast(1f)
-    val fadeInProgress = ((elapsed - 500f) / 500f).coerceIn(0f, 1f)
-    val fadeOutProgress = (remaining / 375f).coerceIn(0f, 1f)
-    val globalAlpha = minOf(fadeInProgress, fadeOutProgress)
-    val breatheDuration = duration / ceil(duration / 1_500f).coerceAtLeast(1f)
-    val breathe = 1f + sin(1.5f * PI.toFloat() - (elapsed / breatheDuration) * 2f) / 20f
-    val enterScale = if (elapsed < 2_000f) {
-        1f - 2f.pow(-10f * (elapsed / 2_000f).coerceIn(0f, 1f))
-    } else {
-        1f
+    val body = duration - 1_500f
+    if (body < (AmllInterludeMinimumDurationMs - 1_500L).toFloat() || elapsed <= 500f || remaining <= 0f) {
+        return AmllInterludeVisualState(0f, listOf(0f, 0f, 0f))
     }
-    val exitScale = if (remaining < 750f) {
-        1f - amllEaseInOutBack(
-            ((750f - remaining) / 750f / 2f).coerceIn(0f, 0.5f),
-        )
-    } else {
-        1f
+    val time = elapsed - 500f
+    val period = body / (body / 4_000f).toInt().coerceAtLeast(1)
+    val scale = when {
+        remaining < 250f -> 1.25f - 0.85f * DotShrink.transform(1f - remaining / 250f)
+        remaining < 1_000f -> 1f + 0.25f * DotExpand.transform((1_000f - remaining) / 750f)
+        body < 3_000f -> 1f
+        else -> interludeBreath(time % period / period)
     }
-    val scale = (breathe * enterScale * exitScale * 0.7f).coerceAtLeast(0f)
+    val opacity = DotEntrance.transform((time / 180f).coerceAtMost(1f)) *
+        (1f - DotExit.transform((1f - remaining / 250f).coerceAtLeast(0f)))
+    val segment = ((body + 750f) / 3f).roundToInt().toFloat()
+    val lastDuration = body - segment * 2
+    val lastTarget = lastDuration / segment
     val dotAlphas = List(3) { index ->
-        val offset = dotTimeline / 3f * index
-        (((elapsed - offset) * 3f / dotTimeline) * 0.75f)
-            .coerceIn(0.25f, 1f) * globalAlpha
+        val enter = ((time - index * 80f) / 750f).coerceIn(0f, 1f)
+        val fraction = when {
+            body < 3_000f || (index < 2 && time >= body) -> 1f
+            index < 2 -> DotLight.transform((time / segment - index).coerceIn(0f, 1f))
+            time < body -> lastTarget * DotLight.transform(((time - 2f * segment) / lastDuration).coerceIn(0f, 1f))
+            else -> lastTarget + (1f - lastTarget) * ((time - body) / 750f).coerceAtMost(1f)
+        }
+        (0.2f + 0.7f * fraction) * enter * enter * opacity
     }
-    return AmllInterludeVisualState(scale = scale, dotAlphas = dotAlphas)
+    return AmllInterludeVisualState(0.7f * scale, dotAlphas)
 }
 
 @Composable
@@ -75,6 +88,7 @@ internal fun AmllInterludeOverlay(
     horizontalPaddingPx: Float,
     modifier: Modifier = Modifier,
 ) {
+    val animate = LocalAmllExpensiveEffectsEnabled.current
     val density = LocalDensity.current
     val dotSize = with(density) { (fontSize * AmllInterludeDotSizeScale).sp.toDp() }
     val dotGap = with(density) { (fontSize * 0.25f).sp.toDp() }
@@ -99,7 +113,7 @@ internal fun AmllInterludeOverlay(
                 containerBoundsInRoot = coordinates.boundsInRoot()
             },
     ) {
-        val visual = amllInterludeVisualState(interlude, positionMs.value)
+        val visual = if (animate) amllInterludeVisualState(interlude, positionMs.value) else StaticInterlude
         val rowWidthPx = dotSizePx * 3f + dotGapPx * 2f
         val centerX = x + rowWidthPx / 2f
         val centerY = y + dotSizePx / 2f
@@ -115,13 +129,10 @@ internal fun AmllInterludeOverlay(
     }
 }
 
-private fun amllEaseInOutBack(value: Float): Float {
-    val x = value.coerceIn(0f, 1f)
-    val c1 = 1.70158f
-    val c2 = c1 * 1.525f
-    return if (x < 0.5f) {
-        ((2f * x).pow(2) * ((c2 + 1f) * 2f * x - c2)) / 2f
-    } else {
-        ((2f * x - 2f).pow(2) * ((c2 + 1f) * (2f * x - 2f) + c2) + 2f) / 2f
-    }
+private fun interludeBreath(t: Float): Float {
+    val angle = 4f * PI.toFloat() * t
+    val s = sin(angle)
+    val c = cos(angle)
+    val phase = t - 0.084f * s + 0.008f * (1f - c) + 0.0046f * s * (c - s)
+    return 1.25f - 0.5f * abs(phase - 0.5f)
 }

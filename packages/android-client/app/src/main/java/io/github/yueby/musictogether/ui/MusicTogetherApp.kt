@@ -1,10 +1,24 @@
 package io.github.yueby.musictogether.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.X
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.yueby.musictogether.ui.designsystem.LocalAppBlurEnabled
 import io.github.yueby.musictogether.lyrics.lyricOffsetKey
-import android.widget.Toast
+import top.yukonga.miuix.kmp.basic.SnackbarDuration
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -12,19 +26,30 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
+import io.github.yueby.musictogether.ui.designsystem.LocalPageBackdrop
+import io.github.yueby.musictogether.ui.designsystem.LocalPageGlassEnabled
+import io.github.yueby.musictogether.ui.designsystem.rememberAppBlurBackdrop
+import com.composables.icons.lucide.LocateFixed
+import com.composables.icons.lucide.Lucide
+import io.github.yueby.musictogether.ui.designsystem.AppBarIconButton
+import io.github.yueby.musictogether.ui.designsystem.AppListPage
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import io.github.yueby.musictogether.ui.designsystem.AppPage
 import io.github.yueby.musictogether.ui.designsystem.AppScaffold
 import io.github.yueby.musictogether.ui.player.MinimizedPlayerBar
 import io.github.yueby.musictogether.ui.player.PlayerMinimizeTransitionHost
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
@@ -33,7 +58,8 @@ import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 fun MusicTogetherApp(viewModel: MusicTogetherViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val catalog by viewModel.catalogState.collectAsStateWithLifecycle()
-    val context = LocalContext.current.applicationContext
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val backStack = remember { navBackStackOf(AppRoute.Shell) }
     val navigator = remember(backStack) { AppNavigator(backStack, viewModel) }
     val roomId = state.room?.id
@@ -44,14 +70,19 @@ fun MusicTogetherApp(viewModel: MusicTogetherViewModel) {
 
     LaunchedEffect(state.error) {
         state.error?.let {
-            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
             viewModel.clearError()
+            scope.launch { snackbarHostState.showSnackbar(it, duration = SnackbarDuration.Long) }
         }
     }
     LaunchedEffect(state.notice?.id) {
         state.notice?.let {
-            Toast.makeText(context, it.text, if (it.isError) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
             viewModel.clearNotice()
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    it.text,
+                    duration = if (it.isError) SnackbarDuration.Long else SnackbarDuration.Short,
+                )
+            }
         }
     }
     LaunchedEffect(state.hapticFeedbackEnabled) {
@@ -66,10 +97,13 @@ fun MusicTogetherApp(viewModel: MusicTogetherViewModel) {
     AppRouteLifecycleEffects(navigator, viewModel)
 
     CompositionLocalProvider(LocalAppNavigator provides navigator) {
-        AppScaffold { padding ->
+        AppScaffold(snackbarHostState = snackbarHostState) { padding ->
+            val hasDialog = state.bilibiliCollection.track != null || state.bilibiliMetadataMatch.track != null ||
+                state.roomShare.visible || (state.playbackFailure?.visible == true && state.room != null)
+            val dialogBackdrop = rememberAppBlurBackdrop(hasDialog && LocalPageGlassEnabled.current)
             NavDisplay(
                 backStack = backStack,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(if (dialogBackdrop != null) Modifier.layerBackdrop(dialogBackdrop) else Modifier),
                 onBack = navigator::pop,
             ) {
                 entry<AppRoute.Shell> {
@@ -83,13 +117,13 @@ fun MusicTogetherApp(viewModel: MusicTogetherViewModel) {
                 }
                 entry<AppRoute.PlaylistDetail>(swipeDismiss = NavSwipeDirection.LeftToRight) {
                     val playlist = state.platformHub.selectedPlaylist
-                    AppPage(title = playlist?.name ?: "歌单", onBack = navigator::pop) {
-                        playlist?.let { PlaylistDetailPane(state, it, viewModel) }
+                    AppListPage(title = playlist?.name ?: "歌单", onBack = navigator::pop) { padding ->
+                        playlist?.let { PlaylistDetailPane(state, it, viewModel, padding) }
                     }
                 }
                 entry<AppRoute.Artist>(swipeDismiss = NavSwipeDirection.LeftToRight) {
-                    AppPage(title = catalog.artist?.artist?.name ?: "歌手", onBack = navigator::pop) {
-                        ArtistPane(state, viewModel)
+                    AppListPage(title = catalog.artist?.artist?.name ?: "歌手", onBack = navigator::pop) { padding ->
+                        ArtistPane(state, viewModel, padding)
                     }
                 }
                 entry<AppRoute.UserPlaylist>(swipeDismiss = NavSwipeDirection.LeftToRight) { route ->
@@ -101,11 +135,11 @@ fun MusicTogetherApp(viewModel: MusicTogetherViewModel) {
                     )
                 }
                 entry<AppRoute.RoomInfo>(swipeDismiss = NavSwipeDirection.LeftToRight) {
-                    AppPage("房间与同步", onBack = navigator::pop) { RoomSettingsPane(state, viewModel) }
+                    AppListPage("房间与同步", onBack = navigator::pop) { RoomSettingsPane(state, viewModel, it) }
                 }
                 entry<AppRoute.Members>(swipeDismiss = NavSwipeDirection.LeftToRight) {
                     state.room?.let { room ->
-                        AppPage("房间成员 · ${room.users.size}", onBack = navigator::pop) {
+                        AppListPage("房间成员 · ${room.users.size}", onBack = navigator::pop) { padding ->
                             MembersPane(
                                 room = room,
                                 userId = state.userId,
@@ -115,14 +149,39 @@ fun MusicTogetherApp(viewModel: MusicTogetherViewModel) {
                                 onSetRole = viewModel::updateRoomMemberRole,
                                 onKick = viewModel::kickRoomMember,
                                 onUnban = viewModel::unbanRoomMember,
+                                contentPadding = padding,
                             )
                         }
                     }
                 }
                 entry<AppRoute.Queue>(swipeDismiss = NavSwipeDirection.LeftToRight) {
                     state.room?.let { room ->
-                        AppPage("播放队列", onBack = navigator::pop, subtitle = "${room.queue.size} 首" + if (viewModel.canControl()) " · 长按拖动排序" else "", actions = { QueueClearAction(room, viewModel) }) {
-                            QueuePane(room, viewModel, onDownloadCurrent = { navigator.open(AppRoute.Download) })
+                        val listState = rememberLazyListState()
+                        val scrollBehavior = MiuixScrollBehavior()
+                        val queueScope = rememberCoroutineScope()
+                        val currentIndex = room.queue.indexOfFirst { it.id == room.currentTrack?.id }
+                        AppListPage(
+                            title = "播放队列",
+                            onBack = navigator::pop,
+                            subtitle = "${room.queue.size} 首" + if (viewModel.canControl()) " · 长按拖动排序" else "",
+                            listState = listState,
+                            scrollBehavior = scrollBehavior,
+                            actions = {
+                                AppBarIconButton(
+                                    enabled = currentIndex >= 0,
+                                    onClick = {
+                                        queueScope.launch {
+                                            listState.animateScrollToItem(currentIndex)
+                                            if (listState.canScrollBackward) {
+                                                scrollBehavior.state.heightOffset = scrollBehavior.state.heightOffsetLimit
+                                            }
+                                        }
+                                    },
+                                ) { Icon(Lucide.LocateFixed, contentDescription = "定位当前播放") }
+                                QueueClearAction(room, viewModel)
+                            },
+                        ) { padding ->
+                            QueuePane(room, viewModel, listState, contentPadding = padding, onDownloadCurrent = { navigator.open(AppRoute.Download) })
                         }
                     }
                 }
@@ -131,10 +190,15 @@ fun MusicTogetherApp(viewModel: MusicTogetherViewModel) {
                         viewModel.setChatVisible(true)
                         onDispose { viewModel.setChatVisible(false) }
                     }
-                    AppPage("聊天", onBack = navigator::pop) { ChatPane(state.messages, state.userId, viewModel) }
+                    val listState = rememberLazyListState()
+                    AppListPage("聊天", onBack = navigator::pop, listState = listState) { padding ->
+                        androidx.compose.runtime.key(state.selectedServerUrl, state.room?.id, state.userId) {
+                            ChatPane(state.messages, state.userId, viewModel, listState, contentPadding = padding)
+                        }
+                    }
                 }
                 entry<AppRoute.HotSongs>(swipeDismiss = NavSwipeDirection.LeftToRight) {
-                    AppPage("热歌榜", onBack = navigator::pop, actions = { HotSongsRefreshAction(viewModel) }) { HotSongsPane(state, viewModel) }
+                    HotSongsPane(state, viewModel, onBack = navigator::pop)
                 }
                 entry<AppRoute.Download>(swipeDismiss = NavSwipeDirection.LeftToRight) {
                     AppPage("下载当前歌曲", onBack = navigator::pop) { MusicDownloadPane(state, viewModel) }
@@ -155,16 +219,16 @@ fun MusicTogetherApp(viewModel: MusicTogetherViewModel) {
                     AppPage("服务器连接", onBack = navigator::pop) { ConnectionSettingsPane(state, viewModel) }
                 }
                 entry<AppRoute.Appearance>(swipeDismiss = NavSwipeDirection.LeftToRight) {
-                    AppPage("外观与主题", onBack = navigator::pop) { AppearanceSettingsPage(state, viewModel) }
+                    AppListPage("外观与主题", onBack = navigator::pop) { AppearanceSettingsPage(state, viewModel, it) }
                 }
                 entry<AppRoute.PlayerDisplay>(swipeDismiss = NavSwipeDirection.LeftToRight) {
-                    AppPage("歌词与播放器", onBack = navigator::pop) { PlayerSettingsPage(state.playerDisplaySettings, viewModel) }
+                    AppListPage("歌词与播放器", onBack = navigator::pop) { PlayerSettingsPage(state.playerDisplaySettings, viewModel, it) }
                 }
                 entry<AppRoute.General>(swipeDismiss = NavSwipeDirection.LeftToRight) {
-                    AppPage("通用", onBack = navigator::pop) { GeneralSettingsPage(state, viewModel) }
+                    AppListPage("通用", onBack = navigator::pop) { GeneralSettingsPage(state, viewModel, it) }
                 }
                 entry<AppRoute.Updates>(swipeDismiss = NavSwipeDirection.LeftToRight) {
-                    AppPage("应用更新", onBack = navigator::pop) { AppUpdatePane(state, viewModel) }
+                    AppListPage("应用更新", onBack = navigator::pop) { AppUpdatePane(state, viewModel, it) }
                 }
                 entry<AppRoute.Admin>(swipeDismiss = NavSwipeDirection.LeftToRight) {
                     val isAdmin = state.accountProfile?.role == "admin"
@@ -172,22 +236,23 @@ fun MusicTogetherApp(viewModel: MusicTogetherViewModel) {
                     AppPage("服务器管理", onBack = navigator::pop) { AdminManagementSection(state, viewModel) }
                 }
             }
-        }
-
-        BilibiliCollectionDialog(state.bilibiliCollection, viewModel)
-        BilibiliMetadataDialog(state.bilibiliMetadataMatch, viewModel)
-        RoomShareDialog(state.roomShare, viewModel)
-        state.playbackFailure?.takeIf { it.visible && state.room != null }?.let { failure ->
-            PlaybackFailureDialog(
-                state = failure,
-                canRetry = viewModel.canControl() || failure.localOnly || state.room?.playState?.isPlaying == true,
-                canControl = viewModel.canControl(),
-                onDismiss = viewModel::dismissPlaybackFailure,
-                onRetry = { viewModel.retryPlaybackFailure() },
-                onDegrade = { viewModel.retryPlaybackFailure(degrade = true) },
-                onSwitchSource = viewModel::switchFailedPlaybackSource,
-                onSkip = viewModel::skipPlaybackFailure,
-            )
+            CompositionLocalProvider(LocalPageBackdrop provides dialogBackdrop) {
+                BilibiliCollectionDialog(state.bilibiliCollection, viewModel)
+                BilibiliMetadataDialog(state.bilibiliMetadataMatch, viewModel)
+                RoomShareDialog(state.roomShare, viewModel)
+                state.playbackFailure?.takeIf { it.visible && state.room != null }?.let { failure ->
+                    PlaybackFailureDialog(
+                        state = failure,
+                        canRetry = viewModel.canControl() || failure.localOnly || state.room?.playState?.isPlaying == true,
+                        canControl = viewModel.canControl(),
+                        onDismiss = viewModel::dismissPlaybackFailure,
+                        onRetry = { viewModel.retryPlaybackFailure() },
+                        onDegrade = { viewModel.retryPlaybackFailure(degrade = true) },
+                        onSwitchSource = viewModel::switchFailedPlaybackSource,
+                        onSkip = viewModel::skipPlaybackFailure,
+                    )
+                }
+            }
         }
     }
 }
@@ -204,30 +269,54 @@ private fun AppShell(
     val navigator = LocalAppNavigator.current
     var playerMinimized by rememberSaveable(room?.id) { mutableStateOf(false) }
     val showHome = room == null || playerMinimized
-
-    Box(Modifier.fillMaxSize()) {
+    var panel by rememberSaveable(state.serverUrl, room?.id) { mutableStateOf<RoomPanel?>(null) }
+    var closing by remember(state.serverUrl, room?.id) { mutableStateOf(false) }
+    val dismiss = { closing = true }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val openPanel: (AppRoute) -> Unit = { route ->
+            val target = roomPanelFor(route, maxWidth, maxHeight)
+            if (target == null) {
+                navigator.open(route)
+            } else {
+                closing = false
+                panel = target
+            }
+        }
+        LaunchedEffect(shellOnTop, navigator.atShell, room?.id, maxWidth, maxHeight) {
+            val current = panel ?: return@LaunchedEffect
+            if (!shellOnTop || !navigator.atShell || room == null) {
+                panel = null
+            } else if (roomPanelFor(current.route, maxWidth, maxHeight) == null) {
+                panel = null
+                if (!closing && navigator.atShell) navigator.open(current.route)
+            }
+        }
+        val backdrop = rememberAppBlurBackdrop(
+            panel != null && LocalAppBlurEnabled.current && LocalPageGlassEnabled.current,
+        )
         PlayerMinimizeTransitionHost(
             roomId = room?.id,
             showHome = showHome,
             minimizedTarget = showHome && playerMinimized,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
             homeContent = {
                 MainTabsScreen(
                     state = state,
                     contentPadding = padding,
                     viewModel = viewModel,
-                    shellOnTop = shellOnTop,
+                    shellOnTop = shellOnTop && panel == null,
                     onOpenPlayer = room?.let { { playerMinimized = false } },
                     bottomAccessory = room?.takeIf { playerMinimized }?.let { activeRoom ->
-                        { blurBackdrop ->
+                        { blurBackdrop, collapse ->
                             val miniTrack = player.track ?: activeRoom.currentTrack
                             MinimizedPlayerBar(
                                 track = miniTrack,
                                 player = player,
-                                viewModel = viewModel,
+                                onTogglePlayback = viewModel::togglePlayback,
                                 onExpand = { playerMinimized = false },
-                                onOpenQueue = { navigator.open(AppRoute.Queue) },
+                                onOpenQueue = { openPanel(AppRoute.Queue) },
                                 blurBackdrop = blurBackdrop,
+                                collapse = collapse,
                                 lyrics = state.lyrics,
                                 lyricOffsetMs = lyricOffsetKey(miniTrack)?.let { state.lyricOffsets[it] } ?: 0,
                             )
@@ -239,13 +328,53 @@ private fun AppShell(
                 if (room != null) {
                     RoomScreen(
                         appState = state,
+                        playing = player.playing,
                         outerPadding = padding,
                         viewModel = viewModel,
-                        shellOnTop = shellOnTop,
+                        shellOnTop = shellOnTop && panel == null,
                         onMinimizePlayer = { playerMinimized = true },
+                        onOpenClassicRoute = openPanel,
                     )
                 }
             },
         )
+        val current = panel
+        if (room != null && shellOnTop && navigator.atShell && current != null) {
+            CompositionLocalProvider(LocalPageBackdrop provides backdrop) {
+                RoomPanelOverlay(
+                    panel = current,
+                    open = !closing,
+                    onDismiss = dismiss,
+                    onDismissFinished = { if (closing) panel = null },
+                ) {
+                    when (current) {
+                        RoomPanel.Queue -> QueuePanelContent(room, viewModel, dismiss) {
+                            panel = null
+                            navigator.open(AppRoute.Download)
+                        }
+                        RoomPanel.Chat -> {
+                            DisposableEffect(state.selectedServerUrl, room.id, state.userId) {
+                                viewModel.setChatVisible(true)
+                                onDispose { viewModel.setChatVisible(false) }
+                            }
+                            ChatPane(state.messages, state.userId, viewModel, rememberLazyListState(), onClose = dismiss)
+                        }
+                        RoomPanel.Search -> SearchScreen(state, viewModel, onBack = dismiss, inPanel = true)
+                        RoomPanel.Recommendations -> Column(Modifier.fillMaxSize()) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(current.title, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.title4)
+                                AppBarIconButton(onClick = dismiss, modifier = Modifier.size(48.dp)) {
+                                    Icon(Lucide.X, "关闭推荐点歌")
+                                }
+                            }
+                            Box(Modifier.weight(1f)) { PersonalRecommendations(state, viewModel) }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

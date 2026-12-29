@@ -3,6 +3,8 @@ package io.github.yueby.musictogether.lyrics
 import kotlin.math.pow
 import kotlin.math.sqrt
 
+internal const val AmllInterludeMinimumDurationMs = 2_410L
+
 internal fun findAmllInterlude(
     groups: List<AmllLyricGroup>,
     currentTimeMs: Long,
@@ -14,7 +16,7 @@ internal fun findAmllInterlude(
         val next = groups.getOrNull(anchorIndex + 1) ?: return null
         val gapStart = previous?.endTimeMs ?: 0L
         val gapEnd = maxOf(gapStart, next.startTimeMs - 250L)
-        if (gapEnd - gapStart < 4_000L) return null
+        if (gapEnd - gapStart < AmllInterludeMinimumDurationMs) return null
         val interlude = AmllInterlude(
             startTimeMs = gapStart,
             endTimeMs = gapEnd,
@@ -38,7 +40,7 @@ internal fun buildAmllInterludes(
         val anchorGroupIndex = nextGroupIndex - 1
         val gapStart = groups.getOrNull(anchorGroupIndex)?.endTimeMs ?: 0L
         val gapEnd = maxOf(gapStart, next.startTimeMs - 250L)
-        if (gapEnd - gapStart >= 4_000L) {
+        if (gapEnd - gapStart >= AmllInterludeMinimumDurationMs) {
             add(
                 AmllInterlude(
                     startTimeMs = gapStart,
@@ -111,10 +113,12 @@ internal fun amllLineSpringParameters(
     currentStartTimeMs: Long,
     previousStartTimeMs: Long?,
     stabilize: Boolean,
+    pastLastLine: Boolean = false,
+    isSeeking: Boolean = false,
 ): AmllLineSpringParameters {
-    if (stabilize || previousStartTimeMs == null) {
-        return AmllLineSpringParameters(stiffness = 90f, damping = 15f)
-    }
+    if (isSeeking || stabilize) return AmllLineSpringParameters(stiffness = 90f, damping = 15f)
+    if (pastLastLine) return AmllLineSpringParameters(stiffness = 140f, damping = 22f)
+    if (previousStartTimeMs == null) return AmllLineSpringParameters(stiffness = 90f, damping = 15f)
 
     val interval = (currentStartTimeMs - previousStartTimeMs).coerceIn(100L, 800L)
     var ratio = 1.0 - (interval - 100L).toDouble() / 700.0

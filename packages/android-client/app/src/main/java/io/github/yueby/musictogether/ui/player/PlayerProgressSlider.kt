@@ -12,6 +12,7 @@ import io.github.yueby.musictogether.player.TransitionCue
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -35,7 +36,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.tanh
@@ -96,6 +108,9 @@ internal fun PlayerProgressSlider(
     val latestFinished by rememberUpdatedState(onValueChangeFinished)
     val latestCancelled by rememberUpdatedState(onValueChangeCancelled)
     val range = maximumValue.coerceAtLeast(0.0001f)
+    val currentValue = value.coerceIn(0f, range)
+    val keyStep = (range / 100f).coerceAtLeast(1f)
+    val touchHeight = maxOf(48f, 24f * scale).dp
     val scope = rememberCoroutineScope()
     val inset = remember { Animatable(SliderRestInset) }
     val bounce = remember { Animatable(0f) }
@@ -114,9 +129,42 @@ internal fun PlayerProgressSlider(
         }
     }
 
+    fun commitSeek(target: Float): Boolean {
+        if (!enabled) return false
+        val clamped = target.coerceIn(0f, range)
+        if (clamped == currentValue) return false
+        latestChange(clamped)
+        latestFinished()
+        return true
+    }
+
     Box(
         modifier = modifier
-            .height((24f * scale).dp)
+            .height(touchHeight)
+            .semantics {
+                contentDescription = "播放进度"
+                progressBarRangeInfo = ProgressBarRangeInfo(currentValue, 0f..range)
+                if (enabled) {
+                    setProgress { target -> commitSeek(target) }
+                } else {
+                    disabled()
+                }
+            }
+            .onKeyEvent { event ->
+                if (!enabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val target = when (event.key) {
+                    Key.DirectionLeft, Key.DirectionDown -> currentValue - keyStep
+                    Key.DirectionRight, Key.DirectionUp -> currentValue + keyStep
+                    Key.PageDown -> currentValue - keyStep * 10f
+                    Key.PageUp -> currentValue + keyStep * 10f
+                    Key.MoveHome -> 0f
+                    Key.MoveEnd -> range
+                    else -> return@onKeyEvent false
+                }
+                commitSeek(target)
+                true
+            }
+            .focusable(enabled = enabled)
             .drawBehind {
                 // Web `.mt-transition-glow`: a soft band behind the rail that breathes with the blend.
                 val shown = breath?.shown?.value ?: 0f

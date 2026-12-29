@@ -1,9 +1,51 @@
 package io.github.yueby.musictogether.ui
 
+import io.github.yueby.musictogether.ui.designsystem.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.runtime.SideEffect
+import io.github.yueby.musictogether.ui.designsystem.LocalAppIsDark
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.glass.glassPanel
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.composables.icons.lucide.LocateFixed
+import com.composables.icons.lucide.X
+import io.github.yueby.musictogether.ui.designsystem.AppModalBottomSheet
+import io.github.yueby.musictogether.ui.designsystem.LocalAppWindowSheet
+import io.github.yueby.musictogether.ui.designsystem.appOverlaySurfaceColor
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +57,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,54 +72,203 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowUpToLine
-import com.composables.icons.lucide.AudioLines
+import com.composables.icons.lucide.ArrowUp
+import com.composables.icons.lucide.ArrowDown
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.EllipsisVertical
-import com.composables.icons.lucide.ListMusic
+import com.composables.icons.lucide.GripVertical
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Play
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import io.github.yueby.musictogether.R
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.RoomState
 import io.github.yueby.musictogether.model.Track
+import io.github.yueby.musictogether.ui.designsystem.AppAnchorMenu
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
 import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
-import io.github.yueby.musictogether.ui.designsystem.AppTextAction
-import io.github.yueby.musictogether.ui.player.DropdownMenu as AppDropdownMenu
-import io.github.yueby.musictogether.ui.player.DropdownMenuItem as AppDropdownMenuItem
+import io.github.yueby.musictogether.ui.designsystem.AppMenuItem
+import io.github.yueby.musictogether.ui.designsystem.AppBarIconButton
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+
+internal fun <T> List<T>.moveQueueItem(from: Int, to: Int): List<T> {
+    if (from !in indices || to !in indices || from == to) return this
+    return toMutableList().apply { add(to, removeAt(from)) }
+}
+
+@Composable
+internal fun QueuePanelContent(
+    room: RoomState,
+    viewModel: MusicTogetherViewModel,
+    onDismiss: () -> Unit,
+    onDownloadCurrent: () -> Unit,
+) {
+    val listState = rememberLazyListState()
+    Column(Modifier.fillMaxSize()) {
+        QueuePanelHeader(room, viewModel.canControl(), listState, onDismiss) { QueueClearAction(room, viewModel) }
+        Box(Modifier.weight(1f)) {
+            QueuePane(room, viewModel, listState, onDownloadCurrent = onDownloadCurrent)
+        }
+    }
+}
+
+@Composable
+internal fun QueuePanelHeader(
+    room: RoomState,
+    canControl: Boolean,
+    listState: LazyListState,
+    onDismiss: () -> Unit,
+    clearAction: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("播放队列", modifier = Modifier.semantics { heading() },
+                style = MiuixTheme.textStyles.title4, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${room.queue.size} 首" + if (canControl) " · 长按拖动排序" else "",
+                style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val currentIndex = room.queue.indexOfFirst { it.id == room.currentTrack?.id }
+        AppBarIconButton(
+            onClick = { scope.launch { listState.animateScrollToItem(currentIndex) } },
+            enabled = currentIndex >= 0,
+            modifier = Modifier.size(48.dp),
+        ) { Icon(Lucide.LocateFixed, "定位当前播放") }
+        clearAction()
+        AppBarIconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+            Icon(Lucide.X, "关闭播放队列")
+        }
+    }
+}
+
+internal enum class RoomPanel(val route: AppRoute, val title: String, val minWidth: Dp, val maxWidth: Dp) {
+    Queue(AppRoute.Queue, "播放队列", 320.dp, 440.dp),
+    Chat(AppRoute.Chat, "聊天", 360.dp, 460.dp),
+    Search(AppRoute.Search, "搜索", 440.dp, 620.dp),
+    Recommendations(AppRoute.Recommendations, "推荐点歌", 420.dp, 560.dp);
+
+    fun widthFor(available: Dp): Dp =
+        (available * 0.5f).coerceIn(minWidth, maxWidth).coerceAtMost((available - 24.dp).coerceAtLeast(0.dp))
+}
+
+internal fun useSideQueue(width: Dp, height: Dp): Boolean = width >= 560.dp && width > height
+
+internal fun roomPanelFor(route: AppRoute, width: Dp, height: Dp): RoomPanel? {
+    if (route == AppRoute.Queue) return RoomPanel.Queue
+    if (!useSideQueue(width, height)) return null
+    return RoomPanel.entries.firstOrNull { it.route == route && width >= it.minWidth + 200.dp }
+}
+
+@Composable
+internal fun RoomPanelOverlay(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
+    panel: RoomPanel,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (panel == RoomPanel.Queue && !useSideQueue(maxWidth, maxHeight)) {
+            val panelHeight = maxHeight * 0.72f
+            AppModalBottomSheet(
+                show = open,
+                onDismissRequest = onDismiss,
+                onDismissFinished = onDismissFinished,
+            ) {
+                Box(Modifier.fillMaxWidth().height(panelHeight).semantics { paneTitle = panel.title }) { content() }
+            }
+        } else {
+            val backdrop = LocalPageBackdrop.current
+            Dialog(
+                onDismissRequest = onDismiss,
+                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+            ) {
+                val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+                val dim = if (LocalAppIsDark.current) 0.32f else 0.22f
+                SideEffect { window?.setDimAmount(dim) }
+                val visible = remember { MutableTransitionState(false) }
+                visible.targetState = open
+                LaunchedEffect(open, visible.isIdle) {
+                    if (!open && visible.isIdle) onDismissFinished()
+                }
+                BoxWithConstraints(
+                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    val width = panel.widthFor(maxWidth)
+                    val height = (maxHeight - 24.dp).coerceIn(0.dp, 680.dp)
+                    Box(Modifier.fillMaxSize().clearAndSetSemantics { }.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ))
+                    AnimatedVisibility(
+                        visibleState = visible,
+                        enter = slideInHorizontally(tween(310)) { it } + fadeIn(tween(180)),
+                        exit = slideOutHorizontally(tween(210)) { it } + fadeOut(tween(170)),
+                    ) {
+                        val shape = remember { GlassShape(24.dp) }
+                        val surface = Modifier.clip(shape).background(appOverlaySurfaceColor())
+                        val material = if (backdrop != null) {
+                            Modifier.glassPanel(
+                                backdrop = backdrop,
+                                shape = shape,
+                                style = GlassDefaults.style(LocalAppIsDark.current),
+                                material = GlassBottomSheetDefaults.material(),
+                                stroke = GlassBottomSheetDefaults.stroke(),
+                                fallback = surface,
+                            ).background(
+                                MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (LocalAppIsDark.current) 0.58f else 0.24f),
+                                shape,
+                            )
+                        } else surface
+                        Box(
+                            Modifier.padding(end = 12.dp).size(width, height)
+                                .pointerInput(Unit) {
+                                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false) }
+                                }
+                                .semantics { paneTitle = panel.title }
+                                .then(material).clip(shape),
+                        ) {
+                            CompositionLocalProvider(
+                                LocalAppWindowSheet provides true,
+                                LocalPageBackdrop provides null,
+                            ) { content() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun QueuePane(
     room: RoomState,
     viewModel: MusicTogetherViewModel,
+    listState: LazyListState,
+    contentPadding: PaddingValues = PaddingValues(),
     onDownloadCurrent: (() -> Unit)? = null,
 ) {
-    val currentId = room.currentTrack?.id
-    val currentIndex = room.queue.indexOfFirst { it.id == currentId }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 2).coerceAtLeast(0))
-    var autoScrolledTrackId by remember {
-        mutableStateOf(currentId?.takeIf { currentIndex >= 0 })
-    }
-    LaunchedEffect(currentId, currentIndex) {
-        if (currentId != autoScrolledTrackId && currentIndex >= 0) {
-            listState.animateScrollToItem((currentIndex - 2).coerceAtLeast(0))
-            autoScrolledTrackId = currentId
-        }
-    }
+    val queueIcon = ImageVector.vectorResource(R.drawable.ic_music_queue_music)
     if (room.queue.isEmpty()) {
         AppEmptyState(
-            icon = Lucide.ListMusic,
+            icon = queueIcon,
             title = "队列还是空的",
+            modifier = Modifier.padding(top = contentPadding.calculateTopPadding()),
             summary = "去发现页搜索，或从歌单里点歌",
         )
         return
@@ -87,15 +277,21 @@ internal fun QueuePane(
     // Dragging needs stable unique keys; a queue with repeated ids falls back to a static list.
     val uniqueIds = remember(room.queue) { room.queue.mapTo(HashSet()) { it.id }.size == room.queue.size }
     val canReorder = canControl && uniqueIds
-    // The local order follows the finger; the server order replaces it once the reorder is acknowledged.
-    var order by remember(room.queue) { mutableStateOf(room.queue) }
+    // Only preview a drag against the snapshot it started on. Server updates invalidate it.
+    var snapshot by remember(room.id, canReorder) { mutableStateOf<List<Track>?>(null) }
+    var preview by remember(room.id, canReorder) { mutableStateOf<List<Track>?>(null) }
+    val order = if (snapshot == room.queue) preview ?: room.queue else room.queue
+    val currentIndex = order.indexOfFirst { it.id == room.currentTrack?.id }
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
-        order = order.toMutableList().apply { add(to.index, removeAt(from.index)) }
+        if (snapshot == room.queue) preview = preview?.moveQueueItem(from.index, to.index)
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(),
         state = listState,
-        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(
+            top = contentPadding.calculateTopPadding() + 4.dp,
+            bottom = contentPadding.calculateBottomPadding() + 24.dp,
+        ),
     ) {
         itemsIndexed(order, key = { index, track -> if (uniqueIds) track.id else "${track.id}:$index" }) { index, track ->
             ReorderableItem(
@@ -103,15 +299,35 @@ internal fun QueuePane(
                 key = if (uniqueIds) track.id else "${track.id}:$index",
                 enabled = canReorder,
             ) { dragging ->
-                val isCurrent = track.id == currentId
+                val isCurrent = index == currentIndex
+                fun move(delta: Int) {
+                    val from = room.queue.indexOfFirst { it.id == track.id }
+                    viewModel.reorderQueue(room.id, room.queue, room.queue.moveQueueItem(from, from + delta))
+                }
                 QueueTrackRow(
                     track = track,
                     current = isCurrent,
+                    indicator = {
+                        QueuePlaybackIndicator(track.id, viewModel.playerState, listState, index)
+                    },
+                    onMoveUp = if (canReorder && snapshot == null && index > 0) ({ move(-1) }) else null,
+                    onMoveDown = if (canReorder && snapshot == null && index < order.lastIndex) ({ move(1) }) else null,
                     dragging = dragging,
                     canControl = canControl,
+                    canReorder = canReorder,
                     modifier = if (canReorder) {
                         Modifier.longPressDraggableHandle(
-                            onDragStopped = { if (order != room.queue) viewModel.reorderQueue(order) },
+                            onDragStarted = {
+                                snapshot = room.queue
+                                preview = room.queue
+                            },
+                            onDragStopped = {
+                                val original = snapshot
+                                val result = preview
+                                snapshot = null
+                                preview = null
+                                if (original != null && result != null) viewModel.reorderQueue(room.id, original, result)
+                            },
                         )
                     } else {
                         Modifier
@@ -132,12 +348,16 @@ internal fun QueuePane(
 }
 
 @Composable
-private fun QueueTrackRow(
+internal fun QueueTrackRow(
     track: Track,
     current: Boolean,
+    indicator: @Composable () -> Unit,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
     dragging: Boolean,
     canControl: Boolean,
-    modifier: Modifier,
+    canReorder: Boolean,
+    modifier: Modifier = Modifier,
     onPlay: () -> Unit,
     onPin: () -> Unit,
     onRemove: () -> Unit,
@@ -145,6 +365,7 @@ private fun QueueTrackRow(
     onReselectMetadata: (() -> Unit)?,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val playIcon = ImageVector.vectorResource(R.drawable.ic_music_play_arrow)
     val primary = MiuixTheme.colorScheme.primary
     val lift by animateFloatAsState(
         targetValue = if (dragging) 1f else 0f,
@@ -156,8 +377,8 @@ private fun QueueTrackRow(
         current -> primary.copy(alpha = 0.12f)
         else -> Color.Transparent
     }
-    Row(
-        modifier = modifier
+    BasicComponent(
+        modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .graphicsLayer {
@@ -166,16 +387,60 @@ private fun QueueTrackRow(
                 scaleY = scale
             }
             .clip(RoundedCornerShape(16.dp))
-            .background(container)
-            .clickable(onClick = rememberHapticClick { menuOpen = true })
-            .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(container),
+        startAction = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (canReorder) {
+                    Box(
+                        modifier = Modifier.size(48.dp).then(modifier),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Lucide.GripVertical,
+                            contentDescription = "长按拖动排序",
+                            modifier = Modifier.size(20.dp),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                TrackCover(
+                    track = track,
+                    size = 48.dp,
+                    cornerRadius = io.github.yueby.musictogether.ui.designsystem.AppRadii.CoverMedium,
+                )
+            }
+        },
+        endActions = {
+            if (current) {
+                Box(Modifier.size(width = 24.dp, height = 48.dp), contentAlignment = Alignment.Center) {
+                    indicator()
+                }
+            }
+            AppAnchorMenu(
+                expanded = menuOpen,
+                onExpandedChange = { menuOpen = it },
+                icon = Lucide.EllipsisVertical,
+                contentDescription = "队列操作",
+                iconTint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+            ) {
+                add(AppMenuItem(if (canControl) "播放" else "投票播放", playIcon, enabled = !current, onClick = onPlay))
+                onReselectMetadata?.let { add(AppMenuItem("重选歌词和封面", Lucide.RefreshCw, onClick = it)) }
+                if (canControl) {
+                    add(AppMenuItem("置顶到当前播放下方", Lucide.ArrowUpToLine, enabled = !current, onClick = onPin))
+                }
+                onMoveUp?.let { add(AppMenuItem("上移一位", Lucide.ArrowUp, onClick = it)) }
+                onMoveDown?.let { add(AppMenuItem("下移一位", Lucide.ArrowDown, onClick = it)) }
+                add(AppMenuItem("下载", Lucide.Download, onClick = onDownload))
+                add(AppMenuItem(if (canControl) "移除" else "投票移除", Lucide.Trash2, destructive = true, onClick = onRemove))
+            }
+        },
+        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        onClick = rememberHapticClick { menuOpen = true },
     ) {
-        TrackCover(track = track, size = 48.dp, cornerRadius = io.github.yueby.musictogether.ui.designsystem.AppRadii.CoverMedium)
-        Column(
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 track.title,
                 maxLines = 1,
@@ -198,45 +463,6 @@ private fun QueueTrackRow(
                 )
             }
         }
-        if (current) Icon(Lucide.AudioLines, "当前播放", Modifier.size(18.dp), tint = primary)
-        Box {
-            IconButton(onClick = { menuOpen = true }) {
-                Icon(Lucide.EllipsisVertical, "队列操作", tint = MiuixTheme.colorScheme.onSurfaceVariantActions)
-            }
-            AppDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                AppDropdownMenuItem(
-                    text = { Text(if (canControl) "播放" else "投票播放") },
-                    leadingIcon = { Icon(Lucide.Play, null) },
-                    enabled = !current,
-                    onClick = { menuOpen = false; onPlay() },
-                )
-                onReselectMetadata?.let { reselect ->
-                    AppDropdownMenuItem(
-                        text = { Text("重选歌词和封面") },
-                        leadingIcon = { Icon(Lucide.RefreshCw, null) },
-                        onClick = { menuOpen = false; reselect() },
-                    )
-                }
-                if (canControl) {
-                    AppDropdownMenuItem(
-                        text = { Text("置顶到当前播放下方") },
-                        leadingIcon = { Icon(Lucide.ArrowUpToLine, null) },
-                        enabled = !current,
-                        onClick = { menuOpen = false; onPin() },
-                    )
-                }
-                AppDropdownMenuItem(
-                    text = { Text("下载") },
-                    leadingIcon = { Icon(Lucide.Download, null) },
-                    onClick = { menuOpen = false; onDownload() },
-                )
-                AppDropdownMenuItem(
-                    text = { Text(if (canControl) "移除" else "投票移除") },
-                    leadingIcon = { Icon(Lucide.Trash2, null) },
-                    onClick = { menuOpen = false; onRemove() },
-                )
-            }
-        }
     }
 }
 
@@ -244,8 +470,8 @@ private fun QueueTrackRow(
 internal fun QueueClearAction(room: RoomState, viewModel: MusicTogetherViewModel) {
     var confirm by remember { mutableStateOf(false) }
     if (!viewModel.canClearQueue() || room.queue.isEmpty()) return
-    AppTextAction(onClick = { confirm = true }) {
-        Text("清空", color = MiuixTheme.colorScheme.primary, fontSize = 14.sp)
+    AppBarIconButton(onClick = { confirm = true }, modifier = Modifier.size(48.dp)) {
+        Icon(Lucide.Trash2, contentDescription = "清空播放队列")
     }
     if (confirm) {
         AppDialog(

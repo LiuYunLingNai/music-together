@@ -145,23 +145,21 @@ internal fun AmllLineGroup(
         label = "amllBackgroundLineScale",
     )
     val groupAlpha by animateFloatAsState(
-        targetValue = if (hidden) 0f else amllGroupTargetAlpha(
-            active = active,
-        ),
+        targetValue = if (hidden) 0f else amllGroupTargetAlpha(active),
         animationSpec = tween(durationMillis = 400, easing = AmllCssEase),
         label = "amllGroupAlpha",
     )
-    val (startInsetFraction, endInsetFraction) = amllDuetInsetFractions(
-        hasDuetLines = typography.duetInset > 0.dp,
-        isDuet = line.isDuet,
-    )
+    val mainVoicePadding = Modifier.padding(
+            start = if (line.isDuet) typography.duetInset else 0.dp,
+            end = if (line.isDuet) 0.dp else typography.duetInset,
+        )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
                 alpha = groupAlpha
             }
-            .blur(radius = blur.dp)
+            .then(if (blur > 0.01f) Modifier.blur(radius = blur.dp) else Modifier)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -177,14 +175,7 @@ internal fun AmllLineGroup(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = typography.horizontalContentPadding +
-                        typography.duetInset *
-                        (startInsetFraction / AmllDuetInsetFraction),
-                    end = typography.horizontalContentPadding +
-                        typography.duetInset *
-                        (endInsetFraction / AmllDuetInsetFraction),
-                ),
+                .padding(horizontal = typography.horizontalContentPadding),
         ) {
             Box(
                 modifier = Modifier
@@ -214,12 +205,17 @@ internal fun AmllLineGroup(
                             mainFontSize = typography.mainFontSize,
                             translationFontSize = typography.translationFontSize,
                             romanFontSize = typography.romanFontSize,
+                            modifier = mainVoicePadding,
                         )
                     },
                     background = background?.let { backgroundLine ->
                         @Composable {
                             AmllBackgroundLine(
                                 line = backgroundLine,
+                                modifier = Modifier.padding(
+                                    start = if (backgroundLine.isDuet) typography.duetInset else 0.dp,
+                                    end = if (backgroundLine.isDuet) 0.dp else typography.duetInset,
+                                ),
                                 positionMs = position,
                                 visible = active,
                                 effectReleaseProgress = { effectRelease.value },
@@ -299,11 +295,12 @@ internal fun AmllMainLine(
     mainFontSize: Float,
     translationFontSize: Float,
     romanFontSize: Float,
+    modifier: Modifier = Modifier,
 ) {
     val displaySettings = LocalPlayerDisplaySettings.current
     val textAlign = if (line.isDuet) TextAlign.End else TextAlign.Start
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 val scale = lineScale()
@@ -375,6 +372,7 @@ internal fun AmllBackgroundLine(
     readingMode: Boolean,
     placeBeforeMain: Boolean,
     fontSize: Float,
+    modifier: Modifier = Modifier,
 ) {
     val displaySettings = LocalPlayerDisplaySettings.current
     val singing by remember(line, positionMs) {
@@ -384,13 +382,13 @@ internal fun AmllBackgroundLine(
     }
     val backgroundTransformOrigin =
         if (line.isDuet) {
-            TransformOrigin(1f, if (placeBeforeMain) 1f else 0f)
+            TransformOrigin(1f, 0.5f)
         } else {
-            TransformOrigin(0f, if (placeBeforeMain) 1f else 0f)
+            TransformOrigin(0f, 0.5f)
         }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 val reveal = revealProgress()

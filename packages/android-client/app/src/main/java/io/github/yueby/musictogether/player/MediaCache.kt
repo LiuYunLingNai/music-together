@@ -29,6 +29,11 @@ internal data class MediaCacheSettings(
     val replayGain: ReplayGainMode = ReplayGainMode.Off,
 )
 
+internal data class MediaCacheClearResult(
+    val failedEntries: Int,
+    val usageBytes: Long?,
+)
+
 /** Cache identity of a track: independent of the expiring stream URL, so a replay or a preload always hits. */
 internal fun trackCacheKey(track: Track, quality: String): String {
     val identity = track.lyricId ?: track.urlId.ifBlank { track.sourceId }
@@ -49,9 +54,7 @@ private class LoudnessStore(context: Context) {
         File(directory, key).writeText("${info.lufs} ${info.peak}")
     }
 
-    fun clear() {
-        directory.listFiles()?.forEach { it.delete() }
-    }
+    fun clear(): Int = directory.listFiles()?.count { it.exists() && !it.delete() } ?: 0
 }
 
 /** Track profiles measured on this device, so a song is analysed once however many rooms it is played in. */
@@ -69,9 +72,7 @@ private class ProfileStore(context: Context) {
         directory.listFiles()?.sortedByDescending { it.lastModified() }?.drop(MAX_ENTRIES)?.forEach { it.delete() }
     }
 
-    fun clear() {
-        directory.listFiles()?.forEach { it.delete() }
-    }
+    fun clear(): Int = directory.listFiles()?.count { it.exists() && !it.delete() } ?: 0
 
     private companion object {
         const val MAX_ENTRIES = 300
@@ -106,12 +107,16 @@ internal class MediaCacheCoordinator(
     private var appliedDb = 0.0
     private var moved = false
 
-    fun usageBytes() = PlaybackCache.usageBytes(context)
+    fun usageBytes() = runCatching { PlaybackCache.usageBytes(context) }.getOrNull()
 
-    fun clear() {
-        PlaybackCache.clear(context)
-        loudnessStore.clear()
-        profileStore.clear()
+    /** Must be called off the main thread. */
+    fun clear(): MediaCacheClearResult {
+        val audio = PlaybackCache.clear(context)
+        val sidecarsFailed = loudnessStore.clear() + profileStore.clear()
+        return MediaCacheClearResult(
+            failedEntries = audio.failed + sidecarsFailed,
+            usageBytes = usageBytes(),
+        )
     }
 
     fun keyFor(track: Track): String = trackCacheKey(track, quality())

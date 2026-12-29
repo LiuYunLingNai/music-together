@@ -35,6 +35,15 @@ class TrackIdentityTest {
     }
 
     @Test
+    fun hotSongsKeepIdentityWhenServerReturnsFreshIds() {
+        val firstLoad = track(id = "hot-nanoid-1", source = "netease", sourceId = "3778678-track")
+        val refreshed = firstLoad.copy(id = "hot-nanoid-2")
+
+        assertEquals(firstLoad.queueIdentity(), refreshed.queueIdentity())
+        assertEquals("netease:3778678-track", refreshed.queueIdentity())
+    }
+
+    @Test
     fun keepsBilibiliPartsWithDifferentCidsDistinct() {
         val firstPart = track(
             id = "first",

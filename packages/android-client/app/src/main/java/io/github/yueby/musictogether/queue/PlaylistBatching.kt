@@ -41,7 +41,7 @@ internal fun planPlaylistQueueBatches(
 
 internal suspend fun loadCompletePlaylist(
     loadPage: suspend (offset: Int) -> PlaylistPage,
-    onPageLoaded: (tracks: List<Track>, total: Int, hasMore: Boolean) -> Unit = { _, _, _ -> },
+    onPageLoaded: (tracks: List<Track>, total: Int, hasMore: Boolean, offset: Int) -> Unit = { _, _, _, _ -> },
 ): List<Track> {
     val allTracks = mutableListOf<Track>()
     var offset = 0
@@ -59,7 +59,7 @@ internal suspend fun loadCompletePlaylist(
         allTracks += page.tracks
         offset += page.tracks.size
         hasMore = page.hasMore
-        onPageLoaded(allTracks.distinctBy { it.queueIdentity() }, total, hasMore)
+        onPageLoaded(allTracks.distinctBy { it.queueIdentity() }, total, hasMore, offset)
     }
 
     return allTracks.distinctBy { it.queueIdentity() }

@@ -12,12 +12,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import io.github.yueby.musictogether.ui.designsystem.AppDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.yueby.musictogether.BuildConfig
@@ -28,7 +36,7 @@ import io.github.yueby.musictogether.model.ConnectionStatus
 import io.github.yueby.musictogether.model.ServerConnection
 import io.github.yueby.musictogether.ui.designsystem.AppButton
 import io.github.yueby.musictogether.ui.designsystem.AppTextField
-import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import io.github.yueby.musictogether.ui.designsystem.AppGroupCard
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
@@ -42,6 +50,21 @@ internal fun ConnectionSettingsPane(
     viewModel: MusicTogetherViewModel,
 ) {
     val context = LocalContext.current
+    var removal by remember(state.selectedServerUrl) { mutableStateOf<String?>(null) }
+    removal?.let { url ->
+        AppDialog(
+            title = "移除服务器",
+            confirmText = "移除",
+            destructive = true,
+            onDismissRequest = { removal = null },
+            onConfirm = {
+                removal = null
+                viewModel.removeServer(url)
+            },
+        ) {
+            MiuixText("从本机列表移除 $url？" + if (url == state.selectedServerUrl) "将切换到其他服务器。" else "")
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -56,7 +79,7 @@ internal fun ConnectionSettingsPane(
                 selected = server.url == state.selectedServerUrl,
                 removeEnabled = state.servers.size > 1,
                 onSelect = { viewModel.selectServer(server.url) },
-                onRemove = { viewModel.removeServer(server.url) },
+                onRemove = { removal = server.url },
             )
         }
         if (BuildConfig.DEBUG) {
@@ -94,12 +117,21 @@ private fun ConnectionEditor(state: AppState, viewModel: MusicTogetherViewModel)
                 onValueChange = viewModel::updateServerUrl,
                 modifier = Modifier.fillMaxWidth(),
                 label = "服务器 URL，例如 https://music.example.com",
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
             )
             AppTextField(
                 value = state.nickname,
                 onValueChange = viewModel::updateNickname,
                 modifier = Modifier.fillMaxWidth(),
                 label = "昵称",
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            )
+            MiuixText(
+                "连接后以该服务器的账号资料为准。创建或加入房间时会尝试同步当前昵称。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             AppButton(
                 text = when (state.connectionStatus) {
@@ -113,7 +145,7 @@ private fun ConnectionEditor(state: AppState, viewModel: MusicTogetherViewModel)
             )
         }
     }
-    MiuixCard(modifier = Modifier.fillMaxWidth(), content = { fields() })
+    AppGroupCard(modifier = Modifier.fillMaxWidth(), content = { fields() })
 }
 
 @Composable
@@ -136,7 +168,7 @@ private fun ServerConnectionItem(
             ConnectionRemoveButton(removeEnabled, onRemove)
         }
     }
-    MiuixCard(modifier = Modifier.fillMaxWidth(), content = { body() })
+    AppGroupCard(modifier = Modifier.fillMaxWidth(), content = { body() })
 }
 
 @Composable

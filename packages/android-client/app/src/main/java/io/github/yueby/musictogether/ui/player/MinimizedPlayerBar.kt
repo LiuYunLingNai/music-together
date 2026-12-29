@@ -1,9 +1,7 @@
 package io.github.yueby.musictogether.ui.player
 
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.ListMusic
-import com.composables.icons.lucide.Pause
-import com.composables.icons.lucide.Play
+import androidx.compose.ui.res.vectorResource
+import io.github.yueby.musictogether.R
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -40,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.LyricsState
 import io.github.yueby.musictogether.model.Track
 import io.github.yueby.musictogether.player.PlayerUiState
@@ -53,18 +50,28 @@ import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.yueby.musictogether.model.BottomBarStyle
+import io.github.yueby.musictogether.ui.designsystem.LocalBottomBarStyle
+import top.yukonga.miuix.kmp.glass.GlassFloatingToolbarDefaults
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import io.github.yueby.musictogether.ui.designsystem.LocalAppIsDark
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 
 @Composable
 internal fun MinimizedPlayerBar(
     track: Track?,
     player: PlayerUiState,
-    viewModel: MusicTogetherViewModel,
+    onTogglePlayback: () -> Unit,
     onExpand: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
     blurBackdrop: LayerBackdrop? = null,
     lyrics: LyricsState = LyricsState(),
     lyricOffsetMs: Int = 0,
+    collapse: Float = 0f,
 ) {
     val contentColor = MiuixTheme.colorScheme.onSurface
     val secondaryColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -149,12 +156,26 @@ internal fun MinimizedPlayerBar(
         animationSpec = spring(dampingRatio = 0.5f, stiffness = 380f),
         label = "mini-player-press",
     )
+    val surface: Modifier = if (LocalBottomBarStyle.current == BottomBarStyle.Glass) {
+        val glassShape = remember { GlassShape(32.dp) }
+        Modifier.glassPanel(
+            backdrop = blurBackdrop,
+            shape = glassShape,
+            style = GlassDefaults.style(LocalAppIsDark.current),
+            material = GlassFloatingToolbarDefaults.material(),
+            stroke = GlassFloatingToolbarDefaults.stroke(),
+            shading = false,
+            fallback = Modifier.clip(glassShape).background(GlassFloatingToolbarDefaults.fill()),
+        )
+    } else {
+        Modifier.liquidGlassSurface(blurBackdrop, shape) { press }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
             .height(64.dp)
-            .liquidGlassSurface(blurBackdrop, shape) { press }
+            .then(surface)
             .graphicsLayer { alpha = 0.88f + containerProgress.value * 0.12f },
     ) {
         Row(
@@ -189,12 +210,12 @@ internal fun MinimizedPlayerBar(
                         onDarkSurface = false,
                     )
                 }
-                Box(
+                if (collapse < 0.75f) Box(
                     modifier = Modifier
                         .weight(1f)
                         .padding(start = 10.dp)
                         .graphicsLayer {
-                            val progress = infoProgress.value
+                            val progress = infoProgress.value * (1f - collapse / 0.75f).coerceIn(0f, 1f)
                             alpha = progress
                             translationY = (1f - progress) * 6.dp.toPx()
                         },
@@ -223,12 +244,16 @@ internal fun MinimizedPlayerBar(
                     }
                 }
             }
+            val controlSize = if (LocalBottomBarStyle.current == BottomBarStyle.Glass) 48.dp else 44.dp + 4.dp * collapse
             MiniPlayerIconButton(
-                onClick = viewModel::togglePlayback,
+                onClick = onTogglePlayback,
                 enabled = enabled,
-                icon = if (player.controlPlaying) Lucide.Pause else Lucide.Play,
+                icon = ImageVector.vectorResource(
+                    if (player.controlPlaying) R.drawable.ic_music_pause else R.drawable.ic_music_play_arrow,
+                ),
                 contentDescription = player.controlDescription,
                 tint = if (enabled) contentColor else secondaryColor.copy(alpha = 0.38f),
+                size = controlSize,
                 modifier = Modifier
                     .graphicsLayer {
                         alpha = controlsProgress.value
@@ -252,9 +277,10 @@ internal fun MinimizedPlayerBar(
             )
             MiniPlayerIconButton(
                 onClick = onOpenQueue,
-                icon = Lucide.ListMusic,
+                icon = ImageVector.vectorResource(R.drawable.ic_music_queue_music),
                 contentDescription = "打开播放列表",
                 tint = contentColor,
+                size = controlSize,
                 modifier = Modifier.graphicsLayer {
                     alpha = controlsProgress.value
                     translationX = (1f - controlsProgress.value) * 12.dp.toPx()
@@ -272,13 +298,14 @@ private fun MiniPlayerIconButton(
     tint: Color,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    size: androidx.compose.ui.unit.Dp = 44.dp,
 ) {
     MiuixIconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.size(44.dp),
-        minWidth = 44.dp,
-        minHeight = 44.dp,
+        modifier = modifier.size(size),
+        minWidth = size,
+        minHeight = size,
     ) {
         MiuixIcon(icon, contentDescription = contentDescription, tint = tint)
     }

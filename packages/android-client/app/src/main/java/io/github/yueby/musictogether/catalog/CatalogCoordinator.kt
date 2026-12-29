@@ -5,6 +5,7 @@ import io.github.yueby.musictogether.model.ArtistUiState
 import io.github.yueby.musictogether.model.CatalogState
 import io.github.yueby.musictogether.model.DiscoverUiState
 import io.github.yueby.musictogether.model.Playlist
+import io.github.yueby.musictogether.model.queueIdentity
 import io.github.yueby.musictogether.network.MusicTogetherApi
 import io.github.yueby.musictogether.network.ServerAddress
 import kotlinx.coroutines.CancellationException
@@ -49,9 +50,9 @@ internal class CatalogCoordinator(
                     updateArtist(source, id) {
                         it.copy(
                             artist = home.artist,
-                            songs = home.songs.items,
+                            songs = home.songs.items.distinctBy { track -> track.queueIdentity() },
                             songsHasMore = home.songs.hasMore,
-                            albums = home.albums.items,
+                            albums = home.albums.items.distinctBy { album -> "${album.source}:${album.id}" },
                             albumsHasMore = home.albums.hasMore,
                             loading = false,
                             error = null,
@@ -65,19 +66,22 @@ internal class CatalogCoordinator(
         val server = activeServer() ?: return
         val current = _state.value.artist ?: return
         if (current.loading || current.loadingMoreSongs || !current.songsHasMore) return
-        updateArtist(current.source, current.id) { it.copy(loadingMoreSongs = true) }
+        updateArtist(current.source, current.id) { it.copy(loadingMoreSongs = true, songsError = null) }
         songsJob = scope.launch {
             runCatching { api.artistSongs(server, current.source, current.id, current.songs.size, PageSize) }
                 .onFailure {
                     if (it is CancellationException) throw it
-                    updateArtist(current.source, current.id) { state -> state.copy(loadingMoreSongs = false) }
+                    updateArtist(current.source, current.id) { state ->
+                        state.copy(loadingMoreSongs = false, songsError = it.message ?: "歌曲加载失败")
+                    }
                 }
                 .onSuccess { page ->
                     updateArtist(current.source, current.id) {
                         it.copy(
-                            songs = (it.songs + page.items).distinctBy { track -> track.id },
+                            songs = (it.songs + page.items).distinctBy { track -> track.queueIdentity() },
                             songsHasMore = page.hasMore,
                             loadingMoreSongs = false,
+                            songsError = null,
                         )
                     }
                 }
@@ -88,19 +92,22 @@ internal class CatalogCoordinator(
         val server = activeServer() ?: return
         val current = _state.value.artist ?: return
         if (current.loading || current.loadingMoreAlbums || !current.albumsHasMore) return
-        updateArtist(current.source, current.id) { it.copy(loadingMoreAlbums = true) }
+        updateArtist(current.source, current.id) { it.copy(loadingMoreAlbums = true, albumsError = null) }
         albumsJob = scope.launch {
             runCatching { api.artistAlbums(server, current.source, current.id, current.albums.size, PageSize) }
                 .onFailure {
                     if (it is CancellationException) throw it
-                    updateArtist(current.source, current.id) { state -> state.copy(loadingMoreAlbums = false) }
+                    updateArtist(current.source, current.id) { state ->
+                        state.copy(loadingMoreAlbums = false, albumsError = it.message ?: "专辑加载失败")
+                    }
                 }
                 .onSuccess { page ->
                     updateArtist(current.source, current.id) {
                         it.copy(
-                            albums = (it.albums + page.items).distinctBy { album: Playlist -> album.id },
+                            albums = (it.albums + page.items).distinctBy { album: Playlist -> "${album.source}:${album.id}" },
                             albumsHasMore = page.hasMore,
                             loadingMoreAlbums = false,
+                            albumsError = null,
                         )
                     }
                 }

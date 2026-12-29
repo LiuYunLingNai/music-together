@@ -33,4 +33,21 @@ class PortraitPlayerLayoutTest {
     fun shortPortraitReducesTheAlignedContentWidthBeforeCrowdingControls() {
         assertEquals(360.dp, portraitPlayerPrimaryContentWidth(400.dp, 600.dp))
     }
+
+    @Test
+    fun classicTransportFitsCompactAndLargeStages() {
+        for (width in listOf(192, 239, 240, 241, 320, 640)) {
+            for (scale in listOf(0.6f, 1f, 1.5f, 2.2f)) {
+                val sizes = transportSizes(width.dp, scale, classic = true)
+                val total = sizes.play + sizes.action * 4 + sizes.gap * 2
+                org.junit.Assert.assertTrue(total.value <= width + 0.001f && sizes.gap >= 0.dp)
+                if (width >= 240) assertEquals(48.dp, sizes.action)
+            }
+        }
+    }
+
+    @Test
+    fun foliaTransportKeepsScaledSizesAndSpacing() {
+        assertEquals(TransportSizes(84.dp, 54.dp, 12.dp), transportSizes(448.dp, 1.5f, classic = false))
+    }
 }

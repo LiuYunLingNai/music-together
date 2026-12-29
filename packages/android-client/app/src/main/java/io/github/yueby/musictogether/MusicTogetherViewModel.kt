@@ -52,6 +52,19 @@ import io.github.yueby.musictogether.model.canModerateRoom
 import io.github.yueby.musictogether.model.canKickRoomMember
 import io.github.yueby.musictogether.model.visibleRoomMembers
 import io.github.yueby.musictogether.model.RoomShareState
+import io.github.yueby.musictogether.model.RoomEntryKind
+import io.github.yueby.musictogether.model.RoomEntryState
+import io.github.yueby.musictogether.model.RoomEntrySurface
+import io.github.yueby.musictogether.model.RoomSettingFields
+import io.github.yueby.musictogether.model.RoomSettingsSyncState
+import io.github.yueby.musictogether.model.begin
+import io.github.yueby.musictogether.model.fail
+import io.github.yueby.musictogether.model.failed
+import io.github.yueby.musictogether.model.isCurrentAttempt
+import io.github.yueby.musictogether.model.playlistRequestFailed
+import io.github.yueby.musictogether.model.reconcile
+import io.github.yueby.musictogether.model.roomEntryAttempt
+import io.github.yueby.musictogether.model.shouldJoinOnConnect
 import io.github.yueby.musictogether.model.ShareCardSettings
 import io.github.yueby.musictogether.model.ServerConnection
 import io.github.yueby.musictogether.model.Track
@@ -155,6 +168,8 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         const val DEFAULT_SYNC_PACKET_INTERVAL_SECONDS = 3
         const val MIN_SYNC_PACKET_INTERVAL_SECONDS = 1
         const val MAX_SYNC_PACKET_INTERVAL_SECONDS = 60
+        const val ROOM_ENTRY_TIMEOUT_MS = 15_000L
+        const val ROOM_SETTING_CONFIRM_TIMEOUT_MS = 8_000L
         const val MAX_SHARE_BACKGROUND_BYTES = 24L * 1024L * 1024L
         const val GITHUB_RELEASES_API = "https://api.github.com/repos/LiuYunLingNai/music-together/releases"
         val NETEASE_ROAMING_MODES = setOf(
@@ -210,6 +225,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             pureBlackBackground = appPreferences.pureBlackBackground(),
             dynamicColor = appPreferences.dynamicColor(),
             appBlurEnabled = appPreferences.appBlurEnabled(),
+            pageGlassEnabled = appPreferences.pageGlassEnabled(),
             bottomBarStyle = appPreferences.bottomBarStyle(),
             glassBottomBar = appPreferences.glassBottomBar(),
             shareCardSettings = appPreferences.shareCardSettings(),
@@ -359,6 +375,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     private var recommendationsJob: Job? = null
     private var downloadOptionsJob: Job? = null
     private var musicDownloadJob: Job? = null
+    private var musicDownloadGeneration = 0L
     private var qrPollJob: Job? = null
     private var qrCloseJob: Job? = null
     private var playlistJob: Job? = null
@@ -369,12 +386,18 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     private var chatVisible = false
     private var lastRtt: Long? = null
     private var waitingForJoinRoomState = false
+    private var waitingForCreateRoom = false
+    private var roomEntryAttemptId = 0L
+    private var roomEntryTimeoutJob: Job? = null
+    private var roomEntryNotifyGlobally = false
+    private val roomSettingTimeoutJobs = mutableMapOf<String, Job>()
     private var recoveredTrackId: String? = null
     private var pendingPlaybackFailure: PlaybackFailureEvent? = null
     private val queueActions = QueueActionTracker()
     private val autoRestoringPlatforms = mutableSetOf<String>()
     private val loadedPlaylistPlatforms = mutableSetOf<String>()
     private var platformStatusProbeJob: Job? = null
+    private val platformPlaylistJobs = mutableMapOf<String, Job>()
     private val supportedPlatforms = listOf("netease", "tencent", "kugou", "kugou_concept", "bilibili")
 
     init {
@@ -433,44 +456,131 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
 
     fun updateKugouForceProxy(enabled: Boolean) = accounts.updateKugouForceProxy(enabled)
 
-    fun updateRoomAudioQuality(quality: String) {
+    fun updateRoomAudioQuality(quality: String): Boolean {
         val value: Any = quality.toIntOrNull() ?: quality
-        socket.emit(Events.ROOM_SETTINGS, JSONObject().put("audioQuality", value))
+        return sendRoomSetting(
+            RoomSettingFields.AUDIO_QUALITY,
+            quality,
+            JSONObject().put("audioQuality", value),
+        )
     }
 
-    fun updateRoomHidden(hidden: Boolean) {
-        socket.emit(Events.ROOM_SETTINGS, JSONObject().put("hidden", hidden))
-    }
+    fun updateRoomHidden(hidden: Boolean): Boolean =
+        sendRoomSetting(RoomSettingFields.HIDDEN, hidden.toString(), JSONObject().put("hidden", hidden))
 
-    fun updateRoomPermanent(permanent: Boolean) {
-        socket.emit(Events.ROOM_SETTINGS, JSONObject().put("permanent", permanent))
-    }
+    fun updateRoomPermanent(permanent: Boolean): Boolean =
+        sendRoomSetting(RoomSettingFields.PERMANENT, permanent.toString(), JSONObject().put("permanent", permanent))
 
-    fun updateTemporaryAdminTrackRemoval(enabled: Boolean) {
-        socket.emit(Events.ROOM_SETTINGS, JSONObject().put("allowTemporaryAdminTrackRemoval", enabled))
-    }
+    fun updateTemporaryAdminTrackRemoval(enabled: Boolean): Boolean = sendRoomSetting(
+        RoomSettingFields.TEMP_ADMIN_TRACK_REMOVAL,
+        enabled.toString(),
+        JSONObject().put("allowTemporaryAdminTrackRemoval", enabled),
+    )
 
-    fun updateTemporaryAdminQueueClear(enabled: Boolean) {
-        socket.emit(Events.ROOM_SETTINGS, JSONObject().put("allowTemporaryAdminQueueClear", enabled))
-    }
+    fun updateTemporaryAdminQueueClear(enabled: Boolean): Boolean = sendRoomSetting(
+        RoomSettingFields.TEMP_ADMIN_QUEUE_CLEAR,
+        enabled.toString(),
+        JSONObject().put("allowTemporaryAdminQueueClear", enabled),
+    )
 
-    fun updateRoamingEnabled(enabled: Boolean) {
-        socket.emit(Events.ROOM_SETTINGS, JSONObject().put("roamingEnabled", enabled))
-    }
+    fun updateRoamingEnabled(enabled: Boolean): Boolean =
+        sendRoomSetting(RoomSettingFields.ROAMING_ENABLED, enabled.toString(), JSONObject().put("roamingEnabled", enabled))
 
-    fun updateRoamingSource(source: String) {
-        if (source !in setOf("netease", "tencent", "kugou", "kugou_concept")) return
-        socket.emit(
-            Events.ROOM_SETTINGS,
+    fun updateRoamingSource(source: String): Boolean {
+        if (source !in setOf("netease", "tencent", "kugou", "kugou_concept")) return false
+        return sendRoomSetting(
+            RoomSettingFields.ROAMING_SOURCE,
+            source,
             JSONObject()
                 .put("roamingSource", source)
                 .put("roamingMode", if (source == "netease") _state.value.room?.roamingMode ?: "DEFAULT" else "DEFAULT"),
         )
     }
 
-    fun updateRoamingMode(mode: String) {
-        if (mode !in NETEASE_ROAMING_MODES) return
-        socket.emit(Events.ROOM_SETTINGS, JSONObject().put("roamingMode", mode))
+    fun updateRoamingMode(mode: String): Boolean {
+        if (mode !in NETEASE_ROAMING_MODES) return false
+        return sendRoomSetting(RoomSettingFields.ROAMING_MODE, mode, JSONObject().put("roamingMode", mode))
+    }
+
+    private fun sendRoomSetting(field: String, expectedValue: String, payload: JSONObject): Boolean {
+        val current = _state.value
+        val room = current.room ?: return false
+        val permissions = io.github.yueby.musictogether.ui.resolveRoomSettingsPermissions(
+            room,
+            current.userId,
+            current.accountProfile?.role,
+        )
+        if (field in current.roomSettingsSync.pending) return false
+        if (!io.github.yueby.musictogether.ui.canUpdateRoomSetting(field, permissions)) {
+            setRoomSettingError(field, "当前账号没有修改此设置的权限")
+            return false
+        }
+        if (current.connectionStatus != ConnectionStatus.Connected || !socket.emit(Events.ROOM_SETTINGS, payload)) {
+            setRoomSettingError(field, "设置未发送，请检查连接后重试")
+            return false
+        }
+        _state.value = current.copy(roomSettingsSync = current.roomSettingsSync.begin(field, expectedValue))
+        scheduleRoomSettingTimeout(room.id, field, expectedValue)
+        return true
+    }
+
+    private fun setRoomSettingError(field: String, message: String) {
+        val sync = _state.value.roomSettingsSync
+        _state.value = _state.value.copy(roomSettingsSync = sync.copy(errors = sync.errors + (field to message)))
+    }
+
+    private fun scheduleRoomSettingTimeout(roomId: String, field: String, expectedValue: String) {
+        roomSettingTimeoutJobs.remove(field)?.cancel()
+        roomSettingTimeoutJobs[field] = viewModelScope.launch {
+            delay(ROOM_SETTING_CONFIRM_TIMEOUT_MS)
+            val current = _state.value
+            if (current.room?.id != roomId || current.roomSettingsSync.pending[field] != expectedValue) return@launch
+            _state.value = current.copy(
+                roomSettingsSync = current.roomSettingsSync.fail(setOf(field), "等待服务器确认超时，请重试"),
+            )
+            roomSettingTimeoutJobs.remove(field)
+        }
+    }
+
+    private fun reconcileRoomSettingsWithRoom() {
+        val current = _state.value
+        val room = current.room ?: run {
+            clearPendingRoomSettings()
+            return
+        }
+        val before = current.roomSettingsSync
+        if (before.pending.isEmpty()) return
+        var sync = before.reconcile(room)
+        val permissions = io.github.yueby.musictogether.ui.resolveRoomSettingsPermissions(
+            room,
+            current.userId,
+            current.accountProfile?.role,
+        )
+        val denied = sync.pending.keys.filterNot {
+            io.github.yueby.musictogether.ui.canUpdateRoomSetting(it, permissions)
+        }.toSet()
+        if (denied.isNotEmpty()) sync = sync.fail(denied, "当前账号没有修改此设置的权限")
+        (before.pending.keys - sync.pending.keys).forEach { roomSettingTimeoutJobs.remove(it)?.cancel() }
+        if (sync != current.roomSettingsSync) {
+            _state.value = current.copy(roomSettingsSync = sync)
+        }
+    }
+
+    private fun failPendingRoomSettings(message: String): Boolean {
+        val sync = _state.value.roomSettingsSync
+        if (sync.pending.isEmpty()) return false
+        roomSettingTimeoutJobs.values.forEach { it.cancel() }
+        roomSettingTimeoutJobs.clear()
+        _state.value = _state.value.copy(roomSettingsSync = sync.fail(sync.pending.keys, message))
+        return true
+    }
+
+    private fun clearPendingRoomSettings() {
+        roomSettingTimeoutJobs.values.forEach { it.cancel() }
+        roomSettingTimeoutJobs.clear()
+        if (_state.value.roomSettingsSync != RoomSettingsSyncState()) {
+            _state.value = _state.value.copy(roomSettingsSync = RoomSettingsSyncState())
+        }
     }
 
     fun updateRoomMemberRole(userId: String, role: String) {
@@ -539,10 +649,29 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         mediaCache.onSettingsChanged()
     }
 
-    fun mediaCacheUsageBytes(): Long = mediaCache.usageBytes()
+    fun refreshMediaCacheUsage() {
+        viewModelScope.launch {
+            val usage = withContext(Dispatchers.IO) { mediaCache.usageBytes() }
+            _state.value = _state.value.copy(mediaCacheUsageBytes = usage)
+        }
+    }
 
     fun clearMediaCache() {
-        mediaCache.clear()
+        if (_state.value.mediaCacheClearing) return
+        _state.value = _state.value.copy(mediaCacheClearing = true, mediaCacheClearError = null)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { mediaCache.clear() }.getOrNull() }
+            val usage = result?.usageBytes ?: withContext(Dispatchers.IO) { mediaCache.usageBytes() }
+            _state.value = _state.value.copy(
+                mediaCacheClearing = false,
+                mediaCacheUsageBytes = usage,
+                mediaCacheClearError = when {
+                    result == null -> "缓存清理失败，请重试"
+                    result.failedEntries > 0 -> "有 ${result.failedEntries} 项缓存正在使用或未能清理，可稍后重试"
+                    else -> null
+                },
+            )
+        }
     }
 
     /**
@@ -661,6 +790,11 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     fun updateAppBlur(enabled: Boolean) {
         appPreferences.setAppBlurEnabled(enabled)
         _state.value = _state.value.copy(appBlurEnabled = enabled)
+    }
+
+    fun updatePageGlass(enabled: Boolean) {
+        appPreferences.setPageGlassEnabled(enabled)
+        _state.value = _state.value.copy(pageGlassEnabled = enabled)
     }
 
     fun updateBottomBarStyle(style: BottomBarStyle) {
@@ -793,7 +927,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun handleExternalRoomLink(input: String) {
-        joinRoomInput(input)
+        joinRoomInput(input, notifyGlobally = true)
     }
 
     private fun copyTextToClipboard(text: String) {
@@ -832,18 +966,124 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         if (activeServer?.displayUrl == normalized) selectServer(remaining.first().url)
     }
 
-    fun joinRoomOnServer(serverUrl: String, roomId: String, password: String = "") {
-        val server = ServerAddress.parse(serverUrl) ?: return setError("服务端地址无效")
-        if (!requireNickname()) return
+    private fun beginRoomEntry(
+        kind: RoomEntryKind,
+        surface: RoomEntrySurface,
+        serverUrl: String?,
+        roomId: String? = null,
+        notifyGlobally: Boolean = false,
+    ) {
+        roomEntryTimeoutJob?.cancel()
+        roomEntryNotifyGlobally = notifyGlobally
+        roomEntryAttemptId += 1
+        val attemptId = roomEntryAttemptId
+        _state.value = _state.value.copy(
+            roomEntry = roomEntryAttempt(kind, surface, serverUrl, roomId, attemptId),
+        )
+        roomEntryTimeoutJob = viewModelScope.launch {
+            delay(ROOM_ENTRY_TIMEOUT_MS)
+            if (!_state.value.roomEntry.isCurrentAttempt(kind, attemptId)) return@launch
+            abortRoomEntry(kind, "请求超时，请检查网络后重试", "TIMEOUT")
+        }
+    }
+
+    private fun failLocalRoomEntry(
+        kind: RoomEntryKind,
+        surface: RoomEntrySurface,
+        serverUrl: String?,
+        roomId: String?,
+        message: String,
+        notifyGlobally: Boolean = false,
+    ) {
+        roomEntryTimeoutJob?.cancel()
+        roomEntryTimeoutJob = null
+        roomEntryNotifyGlobally = notifyGlobally
+        roomEntryAttemptId += 1
+        _state.value = _state.value.copy(
+            roomEntry = roomEntryAttempt(kind, surface, serverUrl, roomId, roomEntryAttemptId).failed(message),
+        )
+        if (notifyGlobally) setError(message)
+    }
+
+    private fun abortRoomEntry(kind: RoomEntryKind, message: String, code: String? = null): Boolean {
+        val entry = _state.value.roomEntry
+        if (!entry.busy || entry.kind != kind) return false
+        roomEntryTimeoutJob?.cancel()
+        roomEntryTimeoutJob = null
+        when (kind) {
+            RoomEntryKind.Create -> {
+                waitingForCreateRoom = false
+                pendingRoomCreation = null
+            }
+            RoomEntryKind.Join -> {
+                waitingForJoinRoomState = false
+                if (desiredRoomId == entry.roomId && _state.value.room?.id != entry.roomId) {
+                    desiredRoomId = null
+                    desiredRoomPassword = null
+                }
+            }
+        }
+        finishRoomEntryError(message, code)
+        return true
+    }
+
+    private fun finishRoomEntryError(message: String, code: String? = null) {
+        val entry = _state.value.roomEntry
+        if (entry.kind == null) {
+            if (roomEntryNotifyGlobally) setError(message)
+            return
+        }
+        _state.value = _state.value.copy(roomEntry = entry.failed(message, code))
+        if (roomEntryNotifyGlobally) setError(message)
+    }
+
+    private fun completeRoomEntry() {
+        roomEntryTimeoutJob?.cancel()
+        roomEntryTimeoutJob = null
+        roomEntryNotifyGlobally = false
+        if (_state.value.roomEntry != RoomEntryState()) {
+            _state.value = _state.value.copy(roomEntry = RoomEntryState())
+        }
+    }
+
+    fun clearRoomEntryError(surface: RoomEntrySurface? = null) {
+        val entry = _state.value.roomEntry
+        if (entry.busy || entry.error == null) return
+        if (surface != null && entry.surface != surface) return
+        _state.value = _state.value.copy(roomEntry = RoomEntryState())
+    }
+
+    fun joinRoomOnServer(
+        serverUrl: String,
+        roomId: String,
+        password: String = "",
+        surface: RoomEntrySurface = RoomEntrySurface.Lobby,
+        notifyGlobally: Boolean = false,
+    ) {
+        if (_state.value.roomEntry.busy) return
+        val server = ServerAddress.parse(serverUrl)
+        if (server == null) {
+            failLocalRoomEntry(RoomEntryKind.Join, surface, serverUrl, roomId, "服务端地址无效", notifyGlobally)
+            return
+        }
+        if (!requireNickname(notifyGlobally)) {
+            failLocalRoomEntry(RoomEntryKind.Join, surface, server.displayUrl, roomId, "请先填写昵称", notifyGlobally)
+            return
+        }
         AppLogger.info(
             "Room",
             "selected room=$roomId targetServer=${server.displayUrl} activeServer=${activeServer?.displayUrl}",
         )
+        beginRoomEntry(RoomEntryKind.Join, surface, server.displayUrl, roomId, notifyGlobally)
         desiredRoomId = roomId
         desiredRoomPassword = password
         pendingRoomCreation = null
+        waitingForCreateRoom = false
         if (activeServer?.displayUrl == server.displayUrl && _state.value.connectionStatus == ConnectionStatus.Connected) {
-            accounts.withPersistedNickname { emitJoin(roomId, password) }
+            val attempt = roomEntryAttemptId
+            accounts.withPersistedNickname {
+                if (_state.value.roomEntry.isCurrentAttempt(RoomEntryKind.Join, attempt)) emitJoin(roomId, password)
+            }
         } else {
             connectToServer(server, keepDesiredRoom = true)
         }
@@ -855,7 +1095,14 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         resetReconnectAttempts: Boolean = true,
     ) {
         if (_state.value.servers.none { it.url == parsed.displayUrl } && _state.value.servers.size >= MAX_SERVERS) {
-            setError("最多同时连接 $MAX_SERVERS 台服务器")
+            val message = "最多同时连接 $MAX_SERVERS 台服务器"
+            val entry = _state.value.roomEntry
+            val handled = entry.busy && when (entry.kind) {
+                RoomEntryKind.Create -> abortRoomEntry(RoomEntryKind.Create, message, "CONNECT_FAILED")
+                RoomEntryKind.Join -> abortRoomEntry(RoomEntryKind.Join, message, "CONNECT_FAILED")
+                null -> false
+            }
+            if (!handled) setError(message)
             return
         }
         if (resetReconnectAttempts) reconnectBackoff.reset()
@@ -876,6 +1123,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         if (serverChanged) {
             nativePlayer.stop()
             resetPlatformRoomState()
+            clearPendingRoomSettings()
         }
         val serverUrls = ServerCatalog.normalize(_state.value.servers.map(ServerConnection::url) + parsed.displayUrl)
         appPreferences.persistServers(serverUrls)
@@ -935,7 +1183,14 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                         updateServerConnection(parsed.displayUrl) { connection ->
                             connection.copy(status = ConnectionStatus.Disconnected, error = error.message ?: "连接失败")
                         }
-                        setError(error.message ?: "无法连接服务端")
+                        val message = error.message ?: "无法连接服务端"
+                        val entry = _state.value.roomEntry
+                        val handled = entry.busy && when (entry.kind) {
+                            RoomEntryKind.Create -> abortRoomEntry(RoomEntryKind.Create, message, "CONNECT_FAILED")
+                            RoomEntryKind.Join -> abortRoomEntry(RoomEntryKind.Join, message, "CONNECT_FAILED")
+                            null -> false
+                        }
+                        if (!handled) setError(message)
                         scheduleReconnect()
                     }
                 }
@@ -949,6 +1204,8 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         reconnectBackoff.reset()
         stopPeriodicJobs()
         resetPlatformRoomState()
+        completeRoomEntry()
+        clearPendingRoomSettings()
         socket.disconnect()
         socketServerUrl = null
         discovery.disconnectAll()
@@ -964,15 +1221,25 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun createRoomOnServer(serverUrl: String, roomName: String, password: String) {
-        val server = ServerAddress.parse(serverUrl) ?: return setError("服务端地址无效")
-        if (!requireNickname()) return
+        if (_state.value.roomEntry.busy) return
+        val server = ServerAddress.parse(serverUrl)
+        if (server == null) {
+            failLocalRoomEntry(RoomEntryKind.Create, RoomEntrySurface.Form, serverUrl, null, "服务端地址无效")
+            return
+        }
+        if (!requireNickname()) {
+            failLocalRoomEntry(RoomEntryKind.Create, RoomEntrySurface.Form, server.displayUrl, null, "请先填写昵称")
+            return
+        }
         val creation = PendingRoomCreation(roomName.trim().take(30), password.take(32))
         AppLogger.info(
             "Room",
             "create selected targetServer=${server.displayUrl} activeServer=${activeServer?.displayUrl}",
         )
+        beginRoomEntry(RoomEntryKind.Create, RoomEntrySurface.Form, server.displayUrl)
         desiredRoomId = null
         desiredRoomPassword = null
+        waitingForCreateRoom = false
         if (activeServer?.displayUrl == server.displayUrl && _state.value.connectionStatus == ConnectionStatus.Connected) {
             pendingRoomCreation = null
             emitCreateRoom(creation)
@@ -986,18 +1253,28 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         createRoomOnServer(_state.value.selectedServerUrl, roomName, password)
     }
 
-    fun joinRoom(roomId: String, password: String = "") {
-        joinRoomOnServer(_state.value.selectedServerUrl, roomId, password)
+    fun joinRoom(
+        roomId: String,
+        password: String = "",
+        surface: RoomEntrySurface = RoomEntrySurface.Form,
+        notifyGlobally: Boolean = false,
+    ) {
+        joinRoomOnServer(_state.value.selectedServerUrl, roomId, password, surface, notifyGlobally)
     }
 
-    fun joinRoomInput(input: String, password: String = "") {
+    fun joinRoomInput(input: String, password: String = "", notifyGlobally: Boolean = false) {
+        if (_state.value.roomEntry.busy) return
+        val surface = if (notifyGlobally) RoomEntrySurface.Link else RoomEntrySurface.Form
         val target = RoomJoinTargetParser.parse(input)
-            ?: return setError("请输入有效的房间号或邀请链接")
+        if (target == null) {
+            failLocalRoomEntry(RoomEntryKind.Join, surface, null, null, "请输入有效的房间号或邀请链接", notifyGlobally)
+            return
+        }
         val server = target.serverAddress
         if (server == null) {
-            joinRoom(target.roomId, password)
+            joinRoom(target.roomId, password, surface, notifyGlobally)
         } else {
-            joinRoomOnServer(server.displayUrl, target.roomId, password)
+            joinRoomOnServer(server.displayUrl, target.roomId, password, surface, notifyGlobally)
         }
     }
 
@@ -1009,6 +1286,9 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     private fun clearRoomSession() {
         desiredRoomId = null
         desiredRoomPassword = null
+        waitingForCreateRoom = false
+        pendingRoomCreation = null
+        clearPendingRoomSettings()
         nativePlayer.stop()
         recoveredTrackId = null
         queueActions.clear()
@@ -1025,6 +1305,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             room = null,
             lyrics = LyricsState(),
             roomShare = RoomShareState(),
+            roomSettingsSync = RoomSettingsSyncState(),
             bilibiliCollection = BilibiliCollectionState(),
             messages = emptyList(),
             chatUnreadCount = 0,
@@ -1052,11 +1333,40 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         requestSearchPage(query, source, page = 1, append = false)
     }
 
+    fun clearSearch(source: String) {
+        searchJob?.cancel()
+        _state.value = _state.value.copy(
+            searchLoading = false,
+            searchLoadingMore = false,
+            searchHasSearched = false,
+            searchHasMore = false,
+            searchPage = 0,
+            searchKeyword = "",
+            searchSource = source,
+            searchError = null,
+            searchResults = emptyList(),
+            unifiedSearchGroups = emptyList(),
+            searchFailedSources = emptyList(),
+        )
+    }
+
+    fun retrySearchPage() {
+        val current = _state.value
+        if (current.searchLoading || current.searchLoadingMore || current.searchKeyword.isBlank()) return
+        if (!current.searchHasMore || current.searchError == null) return
+        requestSearchPage(
+            current.searchKeyword,
+            current.searchSource,
+            page = current.searchPage + 1,
+            append = current.searchResults.isNotEmpty(),
+        )
+    }
+
     fun loadMoreSearch() {
         val current = _state.value
         if (
             current.searchLoading || current.searchLoadingMore || !current.searchHasMore ||
-            current.searchKeyword.isBlank()
+            current.searchError != null || current.searchKeyword.isBlank()
         ) return
         requestSearchPage(
             current.searchKeyword,
@@ -1220,17 +1530,40 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun requestPlatformStatus() {
+        if (platformStatusProbeJob?.isActive == true) return
+        val hub = _state.value.platformHub
         val sent = socket.emit(Events.AUTH_GET_STATUS)
-        if (!sent || _state.value.room != null || _state.value.platformHub.statusLoaded) return
-        platformStatusProbeJob?.cancel()
+        _state.value = _state.value.copy(
+            platformHub = hub.copy(roomRequired = false, statusError = if (sent) null else "账号状态请求未发送，请检查连接"),
+        )
+        if (!sent) return
+        val outside = _state.value.room == null
         platformStatusProbeJob = viewModelScope.launch {
-            delay(3_000)
-            val hub = _state.value.platformHub
-            // Older servers ignore status requests made outside a room.
-            if (_state.value.room == null && !hub.statusLoaded) {
-                _state.value = _state.value.copy(platformHub = hub.copy(roomRequired = true))
-            }
+            delay(if (outside) 3_000L else 10_000L)
+            val current = _state.value.platformHub
+            val legacy = outside && _state.value.room == null && !current.statusLoaded
+            _state.value = _state.value.copy(
+                platformHub = current.copy(
+                    roomRequired = legacy,
+                    statusError = if (legacy) null else "获取平台账号状态超时，请重试",
+                ),
+            )
         }
+    }
+
+    private fun cancelPlatformRequests() {
+        platformStatusProbeJob?.cancel()
+        platformPlaylistJobs.values.forEach { it.cancel() }
+        platformPlaylistJobs.clear()
+        qrPollJob?.cancel()
+        qrCloseJob?.cancel()
+    }
+
+    private fun expireQr(message: String) {
+        val hub = _state.value.platformHub
+        _state.value = _state.value.copy(
+            platformHub = hub.copy(qr = hub.qr.copy(loading = false, status = QR_EXPIRED, message = message)),
+        )
     }
 
     fun requestQrLogin(platform: String) {
@@ -1244,17 +1577,10 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         )
         val sent = socket.emit(Events.AUTH_REQUEST_QR, JSONObject().put("platform", platform))
         AppLogger.info("Auth", "request QR platform=$platform sent=$sent")
-        if (!sent) {
-            _state.value = _state.value.copy(
-                platformHub = _state.value.platformHub.copy(
-                    qr = QrLoginState(
-                        open = true,
-                        platform = platform,
-                        status = QR_EXPIRED,
-                        message = "二维码请求未发送，请检查连接",
-                    ),
-                ),
-            )
+        if (!sent) return expireQr("二维码请求未发送，请检查连接")
+        qrPollJob = viewModelScope.launch {
+            delay(12_000)
+            if (_state.value.platformHub.qr.loading) expireQr("获取二维码超时，请重新获取")
         }
     }
 
@@ -1279,17 +1605,22 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
 
     fun logoutPlatform(platform: String) {
         if (platform !in supportedPlatforms) return
+        if (!socket.emit(Events.AUTH_LOGOUT, JSONObject().put("platform", platform))) {
+            return setNotice("退出请求未发送，请检查连接", isError = true)
+        }
+        platformPlaylistJobs.remove(platform)?.cancel()
         platformPreferences.cancel(platform)
         appPreferences.removePlatformCookie(activeServer?.displayUrl.orEmpty(), platform)
         loadedPlaylistPlatforms.remove(platform)
-        socket.emit(Events.AUTH_LOGOUT, JSONObject().put("platform", platform))
         val hub = _state.value.platformHub
         _state.value = _state.value.copy(
             platformHub = hub.copy(
                 myAuth = hub.myAuth.filterNot { it.platform == platform },
                 playlists = hub.playlists + (platform to emptyList()),
+                playlistsLoading = hub.playlistsLoading - platform,
+                playlistsError = hub.playlistsError - platform,
             ),
-            notice = UiNotice(text = "已退出${platformLabel(platform)}账号"),
+            notice = UiNotice(text = "已清除本机登录信息，已发送退出请求"),
         )
         AppLogger.info("Auth", "logout platform=$platform")
     }
@@ -1317,18 +1648,25 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         val hub = _state.value.platformHub
         if (platform in hub.playlistsLoading) return
         _state.value = _state.value.copy(
-            platformHub = hub.copy(playlistsLoading = hub.playlistsLoading + platform),
+            platformHub = hub.copy(
+                playlistsLoading = hub.playlistsLoading + platform,
+                playlistsError = hub.playlistsError - platform,
+            ),
         )
         val sent = socket.emit(Events.PLAYLIST_GET_MY, JSONObject().put("platform", platform))
         AppLogger.info("Playlist", "get my platform=$platform sent=$sent")
-        if (!sent) {
-            _state.value = _state.value.copy(
-                platformHub = _state.value.platformHub.copy(
-                    playlistsLoading = _state.value.platformHub.playlistsLoading - platform,
-                ),
-            )
-            setNotice("歌单请求未发送，请检查连接", isError = true)
+        if (!sent) return failPlatformPlaylist(platform, "歌单请求未发送，请检查连接")
+        platformPlaylistJobs.remove(platform)?.cancel()
+        platformPlaylistJobs[platform] = viewModelScope.launch {
+            delay(12_000)
+            failPlatformPlaylist(platform, "获取歌单超时，请重试")
         }
+    }
+
+    private fun failPlatformPlaylist(platform: String, message: String) {
+        platformPlaylistJobs.remove(platform)
+        val hub = _state.value.platformHub
+        _state.value = _state.value.copy(platformHub = hub.playlistRequestFailed(platform, message))
     }
 
     fun openArtist(source: String, id: String) = catalog.openArtist(source, id)
@@ -1343,18 +1681,24 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
 
     fun loadUserPlaylists(force: Boolean = false) = userPlaylists.ensureLoaded(force)
 
-    fun createUserPlaylist(name: String, initialTracks: List<Track> = emptyList()) =
-        userPlaylists.create(name) { created ->
-            if (initialTracks.isNotEmpty()) userPlaylists.addTracks(created.id, initialTracks)
-        }
+    fun createUserPlaylist(
+        name: String,
+        initialTracks: List<Track> = emptyList(),
+        onCreated: () -> Unit = {},
+        onError: (String) -> Unit = {},
+    ) = userPlaylists.create(name, initialTracks, onCreated, onError)
 
-    fun renameUserPlaylist(id: String, name: String) = userPlaylists.rename(id, name)
+    fun renameUserPlaylist(id: String, name: String, onSuccess: () -> Unit = {}, onError: (String) -> Unit = {}) =
+        userPlaylists.rename(id, name, onSuccess, onError)
 
-    fun deleteUserPlaylist(id: String, onDeleted: () -> Unit = {}) = userPlaylists.delete(id, onDeleted)
+    fun deleteUserPlaylist(id: String, onDeleted: () -> Unit = {}, onError: (String) -> Unit = {}) =
+        userPlaylists.delete(id, onDeleted, onError)
 
-    fun addToUserPlaylist(id: String, tracks: List<Track>) = userPlaylists.addTracks(id, tracks)
+    fun addToUserPlaylist(id: String, tracks: List<Track>, onSuccess: () -> Unit = {}, onError: (String) -> Unit = {}) =
+        userPlaylists.addTracks(id, tracks, onSuccess, onError)
 
-    fun removeFromUserPlaylist(id: String, track: Track) = userPlaylists.removeTrack(id, track)
+    fun removeFromUserPlaylist(id: String, track: Track, onSuccess: () -> Unit = {}, onError: (String) -> Unit = {}) =
+        userPlaylists.removeTrack(id, track, onSuccess, onError)
 
     fun openUserPlaylist(id: String) = userPlaylists.openDetail(id)
 
@@ -1464,12 +1808,15 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             platformHub = _state.value.platformHub.copy(
                 selectedPlaylist = playlist,
                 playlistTracks = emptyList(),
+                playlistOffset = 0,
                 playlistTotal = 0,
                 playlistHasMore = false,
                 playlistLoading = true,
                 playlistLoadingMore = false,
                 playlistAddingAll = false,
                 playlistError = null,
+                playlistLoadMoreError = null,
+                playlistAddAllError = null,
             ),
         )
         requestPlaylistPage(server, playlist, roomId, offset = 0, append = false)
@@ -1483,14 +1830,34 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             platformHub = _state.value.platformHub.copy(
                 selectedPlaylist = null,
                 playlistTracks = emptyList(),
+                playlistOffset = 0,
                 playlistTotal = 0,
                 playlistHasMore = false,
                 playlistLoading = false,
                 playlistLoadingMore = false,
                 playlistAddingAll = false,
                 playlistError = null,
+                playlistLoadMoreError = null,
+                playlistAddAllError = null,
             ),
         )
+    }
+
+    fun retryPlaylistPage() {
+        val hub = _state.value.platformHub
+        val playlist = hub.selectedPlaylist ?: return
+        val context = playlistContext ?: return
+        val server = activeServer ?: return
+        if (hub.playlistLoading || hub.playlistLoadingMore || hub.playlistAddingAll) return
+        if (hub.playlistTracks.isEmpty()) {
+            requestPlaylistPage(server, playlist, context.roomId, 0, append = false)
+        } else if (hub.playlistLoadMoreError != null && hub.playlistHasMore) {
+            requestPlaylistPage(server, playlist, context.roomId, hub.playlistOffset, append = true)
+        }
+    }
+
+    fun retryPlaylistLoadAll(playlist: Playlist) {
+        if (_state.value.platformHub.playlistAddAllError != null) addPlaylistTracksToQueue(playlist)
     }
 
     fun loadMorePlaylistTracks() {
@@ -1498,8 +1865,10 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         val playlist = hub.selectedPlaylist ?: return
         val context = playlistContext ?: return
         val server = activeServer ?: return
-        if (hub.playlistLoading || hub.playlistLoadingMore || hub.playlistAddingAll || !hub.playlistHasMore) return
-        requestPlaylistPage(server, playlist, context.roomId, hub.playlistTracks.size, append = true)
+        if (hub.playlistLoading || hub.playlistLoadingMore || hub.playlistAddingAll || !hub.playlistHasMore ||
+            hub.playlistLoadMoreError != null
+        ) return
+        requestPlaylistPage(server, playlist, context.roomId, hub.playlistOffset, append = true)
     }
 
     fun addPlaylistTracksToQueue(playlist: Playlist) {
@@ -1511,9 +1880,10 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         playlistAddAllJob?.cancel()
         _state.value = _state.value.copy(
             platformHub = _state.value.platformHub.copy(
+                playlistLoading = false,
                 playlistLoadingMore = false,
                 playlistAddingAll = true,
-                playlistError = null,
+                playlistAddAllError = null,
             ),
         )
         playlistAddAllJob = viewModelScope.launch {
@@ -1531,17 +1901,18 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                             album = playlist.isAlbum,
                         )
                     },
-                    onPageLoaded = { tracks, total, hasMore ->
+                    onPageLoaded = { tracks, total, hasMore, offset ->
                         if (playlistContext != expected) return@loadCompletePlaylist
                         knownTotal = total.takeIf { it > 0 }
                         _state.value = _state.value.copy(
                             platformHub = _state.value.platformHub.copy(
                                 playlistTracks = tracks,
+                                playlistOffset = offset,
                                 playlistTotal = total,
                                 playlistHasMore = hasMore,
                                 playlistLoading = false,
                                 playlistLoadingMore = false,
-                                playlistError = null,
+                                playlistLoadMoreError = null,
                             ),
                         )
                     },
@@ -1561,7 +1932,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                     _state.value = _state.value.copy(
                         platformHub = _state.value.platformHub.copy(
                             playlistAddingAll = false,
-                            playlistError = error.message ?: "完整歌单加载失败",
+                            playlistAddAllError = error.message ?: "完整歌单加载失败",
                         ),
                     )
                     setNotice(error.message ?: "完整歌单加载失败，请重试", isError = true)
@@ -1739,12 +2110,16 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         val reordered = queue.toMutableList()
         val moved = reordered.removeAt(from)
         reordered.add(to, moved)
-        emitQueueOrder(reordered, "已调整《${track.title}》的位置")
+        emitQueueOrder(reordered, "已发送排序请求")
     }
 
-    fun reorderQueue(queue: List<Track>) {
-        if (!canControl()) return
-        emitQueueOrder(queue, "已调整队列顺序")
+    fun reorderQueue(roomId: String, original: List<Track>, queue: List<Track>) {
+        val room = _state.value.room ?: return
+        if (queue == original) return
+        if (!canControl() || room.id != roomId || room.queue != original) {
+            return setNotice("队列或操作权限已变化，请重试", isError = true)
+        }
+        emitQueueOrder(queue, "已发送排序请求")
     }
 
     fun pinTrack(track: Track) {
@@ -1757,7 +2132,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         val moved = reordered.removeAt(from)
         val currentIndex = reordered.indexOfFirst { it.id == room.currentTrack?.id }
         reordered.add(if (currentIndex >= 0) currentIndex + 1 else 0, moved)
-        emitQueueOrder(reordered, "已置顶《${track.title}》")
+        emitQueueOrder(reordered, "已发送置顶请求")
     }
 
     fun togglePlayback() {
@@ -1864,9 +2239,9 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun sendChat(content: String) {
+    fun sendChat(content: String): Boolean {
         val safe = content.trim().take(500)
-        if (safe.isNotEmpty()) socket.emit(Events.CHAT_MESSAGE, JSONObject().put("content", safe))
+        return safe.isNotEmpty() && socket.emit(Events.CHAT_MESSAGE, JSONObject().put("content", safe))
     }
 
     fun setAppForeground(foreground: Boolean) {
@@ -1912,10 +2287,15 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         val room = _state.value.room ?: return
         val track = room.currentTrack ?: return
         val server = activeServer ?: return
-        if (musicDownloadJob?.isActive == true && _state.value.musicDownload.trackId == track.id) return
+        if (downloadOptionsJob?.isActive == true && _state.value.musicDownload.trackId == track.id) return
         downloadOptionsJob?.cancel()
+        val sameTrack = _state.value.musicDownload.trackId == track.id
         _state.value = _state.value.copy(
-            musicDownload = MusicDownloadState(trackId = track.id, optionsLoading = true),
+            musicDownload = MusicDownloadState(
+                trackId = track.id,
+                options = if (sameTrack) _state.value.musicDownload.options else emptyList(),
+                optionsLoading = true,
+            ),
         )
         downloadOptionsJob = viewModelScope.launch {
             runCatching { musicDownloads.options(server, room.id, track.id) }
@@ -1953,21 +2333,50 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         setNotice("下载目录已更新")
     }
 
-    fun reportDownloadStoragePermissionDenied() {
-        setNotice("需要存储权限才能在此 Android 版本保存音乐", isError = true)
+    fun requestMusicDownloadPermission(quality: String): Boolean {
+        val next = io.github.yueby.musictogether.ui.beginMusicDownloadPermission(
+            current = _state.value.musicDownload,
+            currentTrackId = _state.value.room?.currentTrack?.id,
+            quality = quality,
+        ) ?: return false
+        _state.value = _state.value.copy(musicDownload = next)
+        return true
     }
+
+    fun onMusicDownloadPermissionResult(granted: Boolean) {
+        val resolved = io.github.yueby.musictogether.ui.resolveMusicDownloadPermission(
+            current = _state.value.musicDownload,
+            currentTrackId = _state.value.room?.currentTrack?.id,
+            granted = granted,
+        )
+        _state.value = _state.value.copy(musicDownload = resolved.state)
+        resolved.startQuality?.let(::downloadCurrentTrack)
+    }
+
+    fun reportDownloadStoragePermissionDenied() = onMusicDownloadPermissionResult(false)
 
     fun downloadCurrentTrack(quality: String) {
         val room = _state.value.room ?: return
         val track = room.currentTrack ?: return
         val server = activeServer ?: return
-        val option = _state.value.musicDownload.options.firstOrNull { it.quality == quality } ?: return
-        if (_state.value.musicDownload.trackId != track.id) return
+        val option = _state.value.musicDownload.options.firstOrNull { it.quality == quality }
+        if (option == null || _state.value.musicDownload.trackId != track.id) {
+            _state.value = _state.value.copy(
+                musicDownload = _state.value.musicDownload.copy(
+                    lastFailedQuality = quality,
+                    downloadError = "下载音质信息不可用，请刷新音质后重试",
+                ),
+            )
+            return
+        }
         musicDownloadJob?.cancel()
+        val generation = ++musicDownloadGeneration
         _state.value = _state.value.copy(
             musicDownload = _state.value.musicDownload.copy(
                 downloadingQuality = quality,
                 downloadError = null,
+                permissionError = null,
+                lastFailedQuality = null,
             ),
         )
         musicDownloadJob = viewModelScope.launch {
@@ -2005,14 +2414,15 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                     offlineLibrary.registerExternal(track, pending.playbackUri, result.downloadedBytes)
                 }
                 updateOfflineLibrary { it.copy(tracks = offlineLibrary.tracks()) }
-                if (_state.value.room?.currentTrack?.id != track.id) return@launch
-                _state.value = _state.value.copy(
-                    musicDownload = _state.value.musicDownload.copy(
-                        downloadingQuality = null,
-                        downloadError = null,
-                    ),
-                )
-                setNotice("已保存到 ${pending.displayPath}")
+                if (generation == musicDownloadGeneration) {
+                    _state.value = _state.value.copy(
+                        musicDownload = _state.value.musicDownload.copy(
+                            downloadingQuality = null,
+                            downloadError = null,
+                        ),
+                    )
+                    setNotice("已保存到 ${pending.displayPath}")
+                }
                 musicDownloadNotifications.showCompleted(
                     track.title,
                     pending.displayPath,
@@ -2021,18 +2431,28 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                 AppLogger.info("Download", "completed track=${track.id} quality=$quality")
             } catch (error: CancellationException) {
                 withContext(NonCancellable + Dispatchers.IO) { runCatching { destination?.abort() } }
+                if (generation == musicDownloadGeneration) {
+                    _state.value = _state.value.copy(
+                        musicDownload = _state.value.musicDownload.copy(downloadingQuality = null),
+                    )
+                }
                 musicDownloadNotifications.showCancelled(track.title)
                 throw error
             } catch (error: Throwable) {
                 withContext(Dispatchers.IO) { runCatching { destination?.abort() } }
-                if (_state.value.room?.currentTrack?.id != track.id) return@launch
+                if (generation != musicDownloadGeneration) return@launch
                 val message = musicDownloadErrorMessage(error)
-                _state.value = _state.value.copy(
-                    musicDownload = _state.value.musicDownload.copy(
-                        downloadingQuality = null,
-                        downloadError = message,
-                    ),
-                )
+                val sameTrack = _state.value.room?.currentTrack?.id == track.id &&
+                    _state.value.musicDownload.trackId == track.id
+                if (sameTrack) {
+                    _state.value = _state.value.copy(
+                        musicDownload = _state.value.musicDownload.copy(
+                            downloadingQuality = null,
+                            lastFailedQuality = quality,
+                            downloadError = message,
+                        ),
+                    )
+                }
                 musicDownloadNotifications.showFailed(track.title, message)
                 AppLogger.error("Download", "failed track=${track.id} quality=$quality", error)
             }
@@ -2040,19 +2460,27 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun cancelMusicDownload() {
+        musicDownloadGeneration++
         musicDownloadJob?.cancel()
         musicDownloadJob = null
         _state.value = _state.value.copy(
             musicDownload = _state.value.musicDownload.copy(
                 downloadingQuality = null,
-                downloadError = "下载已取消，可重新选择音质重试",
+                downloadError = null,
             ),
         )
+        setNotice("下载已取消")
     }
 
     fun dismissMusicDownload() {
         downloadOptionsJob?.cancel()
         downloadOptionsJob = null
+        _state.value = _state.value.copy(
+            musicDownload = _state.value.musicDownload.copy(
+                optionsLoading = false,
+                permissionRequest = null,
+            ),
+        )
     }
 
     fun selectUpdateDownloadSource(source: UpdateDownloadSource) {
@@ -2064,6 +2492,8 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         appUpdates.check(silent = silent, releasesApi = GITHUB_RELEASES_API)
 
     fun downloadAppUpdate() = appUpdates.download()
+
+    fun cancelAppUpdateDownload() = appUpdates.cancelDownload()
 
     fun installDownloadedUpdate() = appUpdates.install()
 
@@ -2147,12 +2577,17 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             lastRtt = null
             startPeriodicJobs()
             socket.emit(Events.ROOM_LIST)
+            val entry = _state.value.roomEntry
             val creation = pendingRoomCreation
-            if (creation != null) {
-                pendingRoomCreation = null
+            pendingRoomCreation = null
+            if (creation != null && entry.busy && entry.kind == RoomEntryKind.Create && entry.serverUrl == connectedServerUrl) {
                 emitCreateRoom(creation)
             } else {
-                desiredRoomId?.let { emitJoin(it, desiredRoomPassword.orEmpty()) }
+                desiredRoomId?.let { roomId ->
+                    if (entry.shouldJoinOnConnect(connectedServerUrl, roomId, _state.value.room?.id)) {
+                        emitJoin(roomId, desiredRoomPassword.orEmpty())
+                    }
+                }
             }
         }
     }
@@ -2178,6 +2613,15 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             activeServer?.displayUrl?.let { url ->
                 updateServerConnection(url) { it.copy(status = ConnectionStatus.Disconnected, error = reason) }
             }
+            val entry = _state.value.roomEntry
+            if (entry.busy) {
+                when (entry.kind) {
+                    RoomEntryKind.Create -> abortRoomEntry(RoomEntryKind.Create, "连接已断开，创建未完成，请重试", "DISCONNECTED")
+                    RoomEntryKind.Join -> abortRoomEntry(RoomEntryKind.Join, "连接已断开，加入未完成，请重试", "DISCONNECTED")
+                    null -> Unit
+                }
+            }
+            failPendingRoomSettings("连接已断开，设置未确认，请重试")
             if (shouldReconnect) scheduleReconnect()
         }
     }
@@ -2212,7 +2656,9 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             }
             Events.ROOM_CREATED -> {
                 val value = data as? JSONObject ?: return
-                desiredRoomId = value.optString("roomId")
+                waitingForCreateRoom = false
+                if (_state.value.roomEntry.kind == RoomEntryKind.Create) completeRoomEntry()
+                if (!waitingForJoinRoomState) desiredRoomId = value.optString("roomId")
                 value.stringOrNull("userId")?.let { userId ->
                     _state.value = _state.value.copy(userId = userId)
                 }
@@ -2225,9 +2671,14 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                     canModerateRoom(parsedRoom, _state.value.userId, _state.value.accountProfile?.role == "admin")
                 ) parsedRoom.copy(bannedMembers = previousRoom.bannedMembers) else parsedRoom
                 handleCurrentTrackChanged(room.currentTrack?.id)
-                val isJoinSnapshot = waitingForJoinRoomState
-                waitingForJoinRoomState = false
-                desiredRoomId = room.id
+                val isJoinSnapshot = waitingForJoinRoomState && desiredRoomId == room.id
+                if (isJoinSnapshot) waitingForJoinRoomState = false
+                if ((isJoinSnapshot || !_state.value.roomEntry.busy) && _state.value.roomEntry.kind == RoomEntryKind.Join &&
+                    _state.value.roomEntry.roomId == room.id
+                ) {
+                    completeRoomEntry()
+                }
+                if (!waitingForJoinRoomState) desiredRoomId = room.id
                 if (_state.value.room?.id != room.id || _state.value.room?.currentTrack?.id != room.currentTrack?.id) {
                     clearPlaybackRecovery()
                 }
@@ -2238,6 +2689,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                         ?: _state.value.playbackFailure?.takeIf { it.event.trackId == room.currentTrack?.id },
                     chatUnreadCount = if (isJoinSnapshot) 0 else _state.value.chatUnreadCount,
                 )
+                if (previousRoom?.id != room.id) clearPendingRoomSettings() else reconcileRoomSettingsWithRoom()
                 pendingPlaybackFailure = null
                 if (_state.value.accountProfile == null) refreshAccount(showError = false)
                 restorePlatformAccounts(room.id)
@@ -2306,6 +2758,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                         transitionMode = value.optString("transitionMode", it.transitionMode),
                     )
                 }
+                reconcileRoomSettingsWithRoom()
             }
             Events.ROOM_USER_JOINED -> {
                 val user = (data as? JSONObject)?.toUser()?.let(::resolveUserAvatarUrl) ?: return
@@ -2375,12 +2828,15 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                         },
                     )
                 }
+                reconcileRoomSettingsWithRoom()
             }
             Events.ROOM_ERROR -> {
-                val wasJoining = waitingForJoinRoomState
-                waitingForJoinRoomState = false
                 val message = (data as? JSONObject)?.optString("message") ?: "房间操作失败"
                 val code = (data as? JSONObject)?.optString("code")
+                val wasJoining = waitingForJoinRoomState && code in setOf(
+                    "WRONG_PASSWORD", "ROOM_NOT_FOUND", "BANNED_FROM_ROOM", "JOIN_FAILED",
+                )
+                if (wasJoining) waitingForJoinRoomState = false
                 if (code == "KICKED_FROM_ROOM" || code == "BANNED_FROM_ROOM") {
                     val affectedRoom = if (wasJoining) desiredRoomId else _state.value.room?.id
                     affectedRoom?.let { appPreferences.clearRoomRejoin(activeServer?.displayUrl.orEmpty(), it) }
@@ -2390,7 +2846,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                         desiredRoomId = _state.value.room?.id
                         desiredRoomPassword = null
                     }
-                    setError(message)
+                    if (wasJoining) finishRoomEntryError(message, code) else setError(message)
                     return
                 }
                 if (wasJoining) {
@@ -2410,11 +2866,18 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                     }
                     desiredRoomId = null
                     desiredRoomPassword = null
+                    finishRoomEntryError(message, code)
+                    return
+                }
+                if (code in setOf("RATE_LIMITED", "INVALID_INPUT", "INTERNAL")) {
+                    val outside = _state.value.room == null
+                    if (waitingForCreateRoom && abortRoomEntry(RoomEntryKind.Create, message, code) && outside) return
+                    if (outside && waitingForJoinRoomState && abortRoomEntry(RoomEntryKind.Join, message, code)) return
                 }
                 if (queueActions.hasPending()) {
                     queueActions.clear()
                     setError("点歌失败：$message")
-                } else {
+                } else if (code != "NO_PERMISSION" || !failPendingRoomSettings(message)) {
                     setError(message)
                 }
             }
@@ -2592,6 +3055,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                 val image = value.optString("qrimg")
                 if (key.isBlank() || image.isBlank()) return
                 val current = _state.value.platformHub.qr
+                if (!current.open || !current.loading) return
                 _state.value = _state.value.copy(
                     platformHub = _state.value.platformHub.copy(
                         qr = current.copy(
@@ -2611,6 +3075,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                 val status = value.optInt("status")
                 val current = _state.value.platformHub.qr
                 val responseKey = value.stringOrNull("key")
+                if (current.loading && status != QR_EXPIRED) return
                 if (!current.open || (responseKey != null && responseKey != current.key)) return
                 if (current.status == QR_EXPIRED || current.status == QR_SUCCESS) return
                 _state.value = _state.value.copy(
@@ -2659,7 +3124,14 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                         )
                     }
                     loadedPlaylistPlatforms.remove(platform)
-                    socket.emit(Events.AUTH_GET_STATUS)
+                    platformPlaylistJobs.remove(platform)?.cancel()
+                    val hub = _state.value.platformHub
+                    _state.value = _state.value.copy(platformHub = hub.copy(
+                        playlists = hub.playlists - platform,
+                        playlistsLoading = hub.playlistsLoading - platform,
+                        playlistsError = hub.playlistsError - platform,
+                    ))
+                    requestPlatformStatus()
                 }
                 if (shouldRemoveStoredPlatformCredential(success, platform, reason)) {
                     appPreferences.removePlatformCookie(activeServer?.displayUrl.orEmpty(), requireNotNull(platform))
@@ -2693,11 +3165,25 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                 )
             }
             Events.AUTH_MY_STATUS -> {
-                val array = data as? JSONArray ?: JSONArray()
+                val array = data as? JSONArray ?: return
                 val myAuth = List(array.length()) { array.getJSONObject(it).toMyPlatformAuth() }
                 platformStatusProbeJob?.cancel()
+                val active = myAuth.filter { it.loggedIn }.mapTo(mutableSetOf()) { it.platform }
+                val hub = _state.value.platformHub
+                val invalidated = hub.myAuth.filter { old ->
+                    old.loggedIn && (old.platform !in active || myAuth.none { it.platform == old.platform && it.nickname == old.nickname })
+                }.map { it.platform }
+                invalidated.forEach { platform ->
+                    loadedPlaylistPlatforms.remove(platform)
+                    platformPlaylistJobs.remove(platform)?.cancel()
+                }
                 _state.value = _state.value.copy(
-                    platformHub = _state.value.platformHub.copy(myAuth = myAuth, statusLoaded = true, roomRequired = false),
+                    platformHub = hub.copy(
+                        myAuth = myAuth, statusLoaded = true, roomRequired = false, statusError = null,
+                        playlists = hub.playlists - invalidated,
+                        playlistsLoading = hub.playlistsLoading - invalidated.toSet(),
+                        playlistsError = hub.playlistsError - invalidated,
+                    ),
                 )
                 myAuth.filter { it.loggedIn }.forEach { auth ->
                     if (
@@ -2710,7 +3196,9 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                 val value = data as? JSONObject ?: return
                 val platform = value.optString("platform")
                 if (platform !in supportedPlatforms) return
-                val array = value.optJSONArray("playlists") ?: JSONArray()
+                if (platform !in _state.value.platformHub.playlistsLoading) return
+                platformPlaylistJobs.remove(platform)?.cancel()
+                val array = value.optJSONArray("playlists") ?: return failPlatformPlaylist(platform, "未收到有效歌单，请重试")
                 val playlists = List(array.length()) { array.getJSONObject(it).toPlaylist() }
                 loadedPlaylistPlatforms += platform
                 val hub = _state.value.platformHub
@@ -2759,12 +3247,15 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         })
         if (!sent) {
             waitingForJoinRoomState = false
-            setError("服务器连接尚未就绪")
+            if (!abortRoomEntry(RoomEntryKind.Join, "服务器连接尚未就绪，请检查连接后重试", "DISCONNECTED")) {
+                setError("服务器连接尚未就绪")
+            }
         }
     }
 
     private fun restorePlatformAccounts(roomId: String) {
         if (restoredAuthRoomId == roomId) return
+        cancelPlatformRequests()
         restoredAuthRoomId = roomId
         autoRestoringPlatforms.clear()
         loadedPlaylistPlatforms.clear()
@@ -2782,23 +3273,25 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                 JSONObject().put("platform", platform).put("cookie", cookie),
             )
         }
-        socket.emit(Events.AUTH_GET_STATUS)
+        requestPlatformStatus()
         AppLogger.info("Auth", "restore room=$roomId accounts=${autoRestoringPlatforms.size}")
     }
 
     private fun startQrPolling(platform: String, key: String) {
         qrPollJob?.cancel()
         qrPollJob = viewModelScope.launch {
-            while (isActive) {
+            repeat(90) {
                 val qr = _state.value.platformHub.qr
-                if (!qr.open || qr.platform != platform || qr.key != key) break
-                if (qr.status == QR_EXPIRED || qr.status == QR_SUCCESS) break
-                socket.emit(
+                if (!qr.open || qr.platform != platform || qr.key != key) return@launch
+                if (qr.status == QR_EXPIRED || qr.status == QR_SUCCESS) return@launch
+                val sent = socket.emit(
                     Events.AUTH_CHECK_QR,
                     JSONObject().put("key", key).put("platform", platform),
                 )
+                if (!sent) return@launch expireQr("连接已断开，请重新获取")
                 delay(2_000)
             }
+            expireQr("扫码等待超时，请重新获取")
         }
     }
 
@@ -2814,7 +3307,8 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             platformHub = _state.value.platformHub.copy(
                 playlistLoading = !append,
                 playlistLoadingMore = append,
-                playlistError = null,
+                playlistError = if (append) _state.value.platformHub.playlistError else null,
+                playlistLoadMoreError = null,
             ),
         )
         AppLogger.info("Playlist", "load source=${playlist.source} id=${playlist.id} offset=$offset")
@@ -2828,21 +3322,25 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                     offset = offset,
                     total = playlist.trackCount.takeIf { it > 0 },
                     album = playlist.isAlbum,
-                )
+                ).also { page ->
+                    if (page.hasMore && page.tracks.isEmpty()) throw IOException("歌单分页返回空页")
+                }
             }
                 .onFailure { if (it is CancellationException) throw it }
                 .onSuccess { page ->
                     if (playlistContext != expected) return@onSuccess
                     val old = if (append) _state.value.platformHub.playlistTracks else emptyList()
-                    val merged = (old + page.tracks).distinctBy { it.id }
+                    val merged = (old + page.tracks).distinctBy { it.queueIdentity() }
                     _state.value = _state.value.copy(
                         platformHub = _state.value.platformHub.copy(
                             playlistTracks = merged,
+                            playlistOffset = offset + page.tracks.size,
                             playlistTotal = page.total,
                             playlistHasMore = page.hasMore,
                             playlistLoading = false,
                             playlistLoadingMore = false,
                             playlistError = null,
+                            playlistLoadMoreError = null,
                         ),
                     )
                     AppLogger.info(
@@ -2853,11 +3351,13 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                 .onFailure {
                     if (playlistContext != expected) return@onFailure
                     AppLogger.error("Playlist", "load failed source=${playlist.source} offset=$offset", it)
+                    val message = it.message ?: "歌单加载失败"
                     _state.value = _state.value.copy(
                         platformHub = _state.value.platformHub.copy(
                             playlistLoading = false,
                             playlistLoadingMore = false,
-                            playlistError = it.message ?: "歌单加载失败",
+                            playlistError = if (append) _state.value.platformHub.playlistError else message,
+                            playlistLoadMoreError = if (append) message else null,
                         ),
                     )
                 }
@@ -2869,8 +3369,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         pendingPlaybackFailure = null
         searchJob?.cancel()
         clearPlaybackRecovery()
-        qrPollJob?.cancel()
-        qrCloseJob?.cancel()
+        cancelPlatformRequests()
         playlistJob?.cancel()
         playlistAddAllJob?.cancel()
         recommendationsJob?.cancel()
@@ -2907,6 +3406,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     private fun handleCurrentTrackChanged(trackId: String?) {
         val downloadTrackId = _state.value.musicDownload.trackId ?: return
         if (downloadTrackId == trackId) return
+        musicDownloadGeneration++
         downloadOptionsJob?.cancel()
         musicDownloadJob?.cancel()
         downloadOptionsJob = null
@@ -3073,7 +3573,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                     _state.value = _state.value.copy(
                         searchLoading = false,
                         searchLoadingMore = false,
-                        searchHasMore = false,
+                        searchHasMore = if (append) _state.value.searchHasMore else false,
                         searchError = message,
                         searchResults = if (append) _state.value.searchResults else emptyList(),
                     )
@@ -3514,17 +4014,25 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         clearPlaybackRecovery()
         platformPreferences.cancel()
         pendingPlaybackFailure = null
+        val attempt = roomEntryAttemptId
         accounts.withPersistedNickname {
+            if (!_state.value.roomEntry.isCurrentAttempt(RoomEntryKind.Create, attempt)) return@withPersistedNickname
             AppLogger.info(
                 "Room",
                 "create request socketServer=$socketServerUrl activeServer=${activeServer?.displayUrl}",
             )
+            waitingForCreateRoom = true
             val sent = socket.emit(Events.ROOM_CREATE, JSONObject().apply {
                 put("nickname", _state.value.nickname.trim())
                 if (creation.name.isNotBlank()) put("roomName", creation.name)
                 if (creation.password.isNotBlank()) put("password", creation.password)
             })
-            if (!sent) setError("服务器连接尚未就绪")
+            if (!sent) {
+                waitingForCreateRoom = false
+                if (!abortRoomEntry(RoomEntryKind.Create, "服务器连接尚未就绪，请检查连接后重试", "DISCONNECTED")) {
+                    setError("服务器连接尚未就绪")
+                }
+            }
         }
     }
 
@@ -3542,9 +4050,9 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         _state.value = _state.value.copy(notice = UiNotice(text = message))
     }
 
-    private fun requireNickname(): Boolean {
+    private fun requireNickname(notifyGlobally: Boolean = false): Boolean {
         if (_state.value.nickname.trim().isNotEmpty()) return true
-        setError("请先填写昵称")
+        if (notifyGlobally) setError("请先填写昵称")
         return false
     }
 
@@ -3567,7 +4075,13 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                     it.copy(status = ConnectionStatus.Disconnected, error = message)
                 }
             }
-            setError(message)
+            val entry = _state.value.roomEntry
+            val handled = entry.busy && when (entry.kind) {
+                RoomEntryKind.Create -> abortRoomEntry(RoomEntryKind.Create, message, "CONNECT_FAILED")
+                RoomEntryKind.Join -> abortRoomEntry(RoomEntryKind.Join, message, "CONNECT_FAILED")
+                null -> false
+            }
+            if (!handled) setError(message)
             return
         }
         AppLogger.info(

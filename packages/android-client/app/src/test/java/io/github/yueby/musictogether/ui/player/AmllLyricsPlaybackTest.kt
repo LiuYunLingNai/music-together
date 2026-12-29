@@ -555,6 +555,15 @@ class AmllLyricsPlaybackTest {
     }
 
     @Test
+    fun shortestScheduledInterludeHasVisibleDots() {
+        val minimum = io.github.yueby.musictogether.lyrics.AmllInterludeMinimumDurationMs
+        assertEquals(2_410L, minimum)
+        val slot = AmllInterlude(startTimeMs = 0L, endTimeMs = minimum, anchorGroupIndex = 0, isNextDuet = false)
+        assertTrue(amllInterludeVisualState(slot.copy(endTimeMs = minimum - 1), 1_200f).dotAlphas.all { it == 0f })
+        assertTrue(amllInterludeVisualState(slot, 1_200f).dotAlphas.any { it > 0f })
+    }
+
+    @Test
     fun interludeCanvasMatchesAmllEntranceAndExitPhases() {
         val interlude = AmllInterlude(
             startTimeMs = 1_000,
@@ -563,12 +572,16 @@ class AmllLyricsPlaybackTest {
             isNextDuet = false,
         )
         val entrance = amllInterludeVisualState(interlude, 1_000f)
+        val firstDot = amllInterludeVisualState(interlude, 1_550f)
         val visible = amllInterludeVisualState(interlude, 2_500f)
+        val exitPeak = amllInterludeVisualState(interlude, 5_750f)
         val exit = amllInterludeVisualState(interlude, 6_000f)
 
         assertEquals(0f, entrance.scale, 0.001f)
-        assertTrue(visible.scale > 0f)
-        assertTrue(visible.dotAlphas.first() > 0f)
+        assertTrue(firstDot.dotAlphas.first() > 0f)
+        assertEquals(0f, firstDot.dotAlphas[1], 0.001f)
+        assertTrue(visible.dotAlphas.all { it > 0f })
+        assertEquals(0.875f, exitPeak.scale, 0.001f)
         assertEquals(0f, exit.dotAlphas.max(), 0.001f)
     }
 
@@ -602,16 +615,13 @@ class AmllLyricsPlaybackTest {
     }
 
     @Test
-    fun duetTracksReserveTheOppositeSideWithoutChangingSoloLyrics() {
-        assertEquals(0f to 0f, amllDuetInsetFractions(hasDuetLines = false, isDuet = false))
-        assertEquals(
-            0f to AmllDuetInsetFraction,
-            amllDuetInsetFractions(hasDuetLines = true, isDuet = false),
+    fun backgroundDuetAlsoEnablesDuetLayoutWhenMainLineIsSolo() {
+        val group = AmllLyricGroup(
+            main = LyricLine(words = listOf(LyricWord("main", 0, 100)), startTimeMs = 0, endTimeMs = 100),
+            background = LyricLine(words = listOf(LyricWord("background", 0, 100)), startTimeMs = 0, endTimeMs = 100, isDuet = true),
         )
-        assertEquals(
-            AmllDuetInsetFraction to 0f,
-            amllDuetInsetFractions(hasDuetLines = true, isDuet = true),
-        )
+        assertTrue(!group.main.isDuet)
+        assertTrue(amllHasDuetLines(listOf(group)))
     }
 
     private fun group(start: Long, end: Long) = AmllLyricGroup(

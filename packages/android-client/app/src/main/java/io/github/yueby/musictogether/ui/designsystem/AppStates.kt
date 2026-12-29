@@ -1,8 +1,14 @@
 package io.github.yueby.musictogether.ui.designsystem
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,10 +22,38 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+private fun AppStateColumn(
+    modifier: Modifier,
+    spacing: Dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val verticalPadding = when {
+            maxHeight < 160.dp -> 8.dp
+            maxHeight < 320.dp -> 16.dp
+            else -> 48.dp
+        }
+        // A lazy list item already scrolls with its parent.
+        val scroll = if (constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        Column(
+            modifier = Modifier.fillMaxWidth().then(scroll).padding(
+                horizontal = if (maxWidth < 360.dp) 16.dp else 32.dp,
+                vertical = verticalPadding,
+            ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(spacing),
+            content = content,
+        )
+    }
+}
 
 @Composable
 fun AppEmptyState(
@@ -30,13 +64,15 @@ fun AppEmptyState(
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    AppStateColumn(modifier, spacing = 8.dp) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(40.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Text(title, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(
+            title,
+            modifier = Modifier.semantics { heading() },
+            style = MiuixTheme.textStyles.title4,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
         summary?.let {
             Text(
                 it,
@@ -46,7 +82,7 @@ fun AppEmptyState(
             )
         }
         if (actionText != null && onAction != null) {
-            TextButton(text = actionText, onClick = onAction, modifier = Modifier.padding(top = 4.dp))
+            AppButton(text = actionText, onClick = onAction, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
@@ -56,11 +92,7 @@ fun AppLoadingState(
     modifier: Modifier = Modifier,
     label: String? = null,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    AppStateColumn(modifier, spacing = 12.dp) {
         CircularProgressIndicator()
         label?.let {
             Text(
@@ -81,25 +113,23 @@ fun AppSectionHeader(
     trailing: @Composable (() -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 36.dp)
-            .padding(
-                start = if (alignedToCard) AppSpacing.CardSectionHeaderStart else AppSpacing.PageHorizontal,
-                end = AppSpacing.PageHorizontal,
-                top = 12.dp,
-                bottom = 6.dp,
-            ),
+        modifier = modifier.fillMaxWidth().padding(end = AppSpacing.PageHorizontal, top = 4.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title,
+        SmallTitle(
+            text = title,
             modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.subtitle,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
+            textColor = MiuixTheme.colorScheme.onBackgroundVariant,
+            insideMargin = PaddingValues(
+                start = if (alignedToCard) AppSpacing.CardSectionHeaderStart else AppSpacing.PageHorizontal,
+                end = 8.dp,
+                top = 8.dp,
+                bottom = 8.dp,
+            ),
         )
-        trailing?.invoke()
+        trailing?.let { action ->
+            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) { action() }
+        }
     }
 }
 
@@ -117,12 +147,15 @@ fun AppListErrorFooter(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier.fillMaxWidth().padding(horizontal = AppSpacing.PageHorizontal, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = AppSpacing.CardHorizontal, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        AppTextAction(onClick = onRetry, contentColor = MiuixTheme.colorScheme.error) {
-            Text(text, style = MiuixTheme.textStyles.body2, textAlign = TextAlign.Center)
-        }
+        AppButton(
+            text = text,
+            onClick = onRetry,
+            primary = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

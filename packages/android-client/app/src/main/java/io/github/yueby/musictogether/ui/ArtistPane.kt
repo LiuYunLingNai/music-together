@@ -27,12 +27,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +45,7 @@ import coil3.compose.AsyncImage
 import io.github.yueby.musictogether.MusicTogetherViewModel
 import io.github.yueby.musictogether.model.AppState
 import io.github.yueby.musictogether.model.Artist
+import io.github.yueby.musictogether.model.queueIdentity
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -54,6 +55,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 internal fun ArtistPane(
     state: AppState,
     viewModel: MusicTogetherViewModel,
+    padding: PaddingValues,
 ) {
     val navigator = LocalAppNavigator.current
     val catalog by viewModel.catalogState.collectAsStateWithLifecycle()
@@ -63,8 +65,9 @@ internal fun ArtistPane(
     val queueKeys = rememberQueueKeys(state)
 
     when {
-        artistState.loading -> AppLoadingState()
+        artistState.loading -> AppLoadingState(Modifier.padding(top = padding.calculateTopPadding()))
         artistState.error != null && artistState.artist == null -> AppEmptyState(
+            modifier = Modifier.padding(top = padding.calculateTopPadding()),
             icon = Lucide.CircleAlert,
             title = "歌手信息加载失败",
             summary = artistState.error,
@@ -73,7 +76,7 @@ internal fun ArtistPane(
         )
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize().overScrollVertical(),
-            contentPadding = PaddingValues(bottom = AppSpacing.ListBottom),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = AppSpacing.ListBottom),
         ) {
             artistState.artist?.let { artist ->
                 item(key = "header") {
@@ -89,36 +92,40 @@ internal fun ArtistPane(
                 )
             }
             if (tab == 0) {
-                if (artistState.songs.isEmpty()) {
+                if (artistState.songs.isEmpty() && artistState.songsError == null) {
                     item(key = "songs-empty") { AppEmptyState(Lucide.Music, "暂无歌曲") }
                 }
-                items(artistState.songs, key = { "song:${it.source}:${it.id}" }) { track ->
+                items(artistState.songs, key = { "song:${it.queueIdentity()}" }) { track ->
                     MusicTrackItem(track = track, state = state, viewModel = viewModel, queueKeys = queueKeys)
                 }
-                if (artistState.songsHasMore) {
+                if (artistState.songsHasMore || artistState.songsError != null) {
                     item(key = "songs-more") {
-                        if (artistState.error != null) {
-                            AppListErrorFooter("加载更多歌曲失败，点击重试", viewModel::loadMoreArtistSongs)
-                        } else {
-                            LaunchedEffect(artistState.songs.size) { viewModel.loadMoreArtistSongs() }
-                            AppListLoadingFooter()
+                        when {
+                            artistState.loadingMoreSongs -> AppListLoadingFooter()
+                            artistState.songsError != null -> AppListErrorFooter("加载更多歌曲失败，点击重试", viewModel::loadMoreArtistSongs)
+                            else -> {
+                                LaunchedEffect(artistState.songs.size) { viewModel.loadMoreArtistSongs() }
+                                AppListLoadingFooter()
+                            }
                         }
                     }
                 }
             } else {
-                if (artistState.albums.isEmpty()) {
+                if (artistState.albums.isEmpty() && artistState.albumsError == null) {
                     item(key = "albums-empty") { AppEmptyState(Lucide.Disc3, "暂无专辑") }
                 }
-                items(artistState.albums, key = { "album:${it.id}" }) { album ->
+                items(artistState.albums, key = { "album:${it.source}:${it.id}" }) { album ->
                     PlaylistRow(album) { navigator.openPlaylist(album) }
                 }
-                if (artistState.albumsHasMore) {
+                if (artistState.albumsHasMore || artistState.albumsError != null) {
                     item(key = "albums-more") {
-                        if (artistState.error != null) {
-                            AppListErrorFooter("加载更多专辑失败，点击重试", viewModel::loadMoreArtistAlbums)
-                        } else {
-                            LaunchedEffect(artistState.albums.size) { viewModel.loadMoreArtistAlbums() }
-                            AppListLoadingFooter()
+                        when {
+                            artistState.loadingMoreAlbums -> AppListLoadingFooter()
+                            artistState.albumsError != null -> AppListErrorFooter("加载更多专辑失败，点击重试", viewModel::loadMoreArtistAlbums)
+                            else -> {
+                                LaunchedEffect(artistState.albums.size) { viewModel.loadMoreArtistAlbums() }
+                                AppListLoadingFooter()
+                            }
                         }
                     }
                 }

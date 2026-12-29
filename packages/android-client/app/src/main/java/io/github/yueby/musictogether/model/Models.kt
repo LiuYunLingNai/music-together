@@ -18,7 +18,8 @@ enum class ThemeMode(val preferenceValue: String) {
 
 enum class BottomBarStyle(val preferenceValue: String) {
     Standard("standard"),
-    Floating("floating");
+    Floating("floating"),
+    Glass("glass");
 
     companion object {
         fun fromPreferenceValue(value: String?): BottomBarStyle =
@@ -57,7 +58,7 @@ data class ShareCardSettings(
 }
 
 fun usesFloatingBottomBar(bottomBarStyle: BottomBarStyle): Boolean =
-    bottomBarStyle == BottomBarStyle.Floating
+    bottomBarStyle == BottomBarStyle.Floating || bottomBarStyle == BottomBarStyle.Glass
 
 /** The blend the server asks for when it moves the room to the next song before the current one has ended. */
 @Immutable
@@ -455,6 +456,14 @@ data class DownloadQualityOption(
 )
 
 @Immutable
+data class DownloadPermissionRequest(
+    val trackId: String,
+    val quality: String,
+    val awaitingResult: Boolean = true,
+    val denied: Boolean = false,
+)
+
+@Immutable
 data class MusicDownloadState(
     val trackId: String? = null,
     val options: List<DownloadQualityOption> = emptyList(),
@@ -462,6 +471,9 @@ data class MusicDownloadState(
     val optionsError: String? = null,
     val downloadingQuality: String? = null,
     val downloadError: String? = null,
+    val lastFailedQuality: String? = null,
+    val permissionRequest: DownloadPermissionRequest? = null,
+    val permissionError: String? = null,
 )
 
 @Immutable
@@ -481,6 +493,7 @@ data class PlatformHubState(
     val authStatus: List<PlatformAuthStatus> = emptyList(),
     val myAuth: List<MyPlatformAuth> = emptyList(),
     val statusLoaded: Boolean = false,
+    val statusError: String? = null,
     /** The server only serves platform accounts inside a room (it predates identity-scoped accounts). */
     val roomRequired: Boolean = false,
     val qr: QrLoginState = QrLoginState(),
@@ -492,16 +505,26 @@ data class PlatformHubState(
         "bilibili" to emptyList(),
     ),
     val playlistsLoading: Set<String> = emptySet(),
+    val playlistsError: Map<String, String> = emptyMap(),
     val selectedPlaylist: Playlist? = null,
     val playlistTracks: List<Track> = emptyList(),
+    val playlistOffset: Int = 0,
     val playlistTotal: Int = 0,
     val playlistHasMore: Boolean = false,
     val playlistLoading: Boolean = false,
     val playlistLoadingMore: Boolean = false,
     val playlistAddingAll: Boolean = false,
     val playlistError: String? = null,
+    val playlistLoadMoreError: String? = null,
+    val playlistAddAllError: String? = null,
     val claimingKugouConceptVip: Boolean = false,
 )
+
+internal fun PlatformHubState.playlistRequestFailed(platform: String, message: String): PlatformHubState =
+    if (platform !in playlistsLoading) this else copy(
+        playlistsLoading = playlistsLoading - platform,
+        playlistsError = playlistsError + (platform to message),
+    )
 
 @Immutable
 data class RoomShareState(
@@ -580,12 +603,16 @@ data class AppState(
     val mediaCacheEnabled: Boolean = true,
     val mediaCacheLimitMb: Int = 512,
     val preloadNextTrack: Boolean = true,
+    val mediaCacheUsageBytes: Long? = null,
+    val mediaCacheClearing: Boolean = false,
+    val mediaCacheClearError: String? = null,
     val replayGainMode: ReplayGainMode = ReplayGainMode.Off,
     val ttmlLyricsEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.System,
     val pureBlackBackground: Boolean = false,
     val dynamicColor: Boolean = false,
     val appBlurEnabled: Boolean = true,
+    val pageGlassEnabled: Boolean = true,
     val bottomBarStyle: BottomBarStyle = BottomBarStyle.Floating,
     val glassBottomBar: Boolean = true,
     val shareCardSettings: ShareCardSettings = ShareCardSettings(),
@@ -602,6 +629,8 @@ data class AppState(
     val updateError: String? = null,
     val offlineLibrary: OfflineLibraryState = OfflineLibraryState(),
     val roomShare: RoomShareState = RoomShareState(),
+    val roomEntry: RoomEntryState = RoomEntryState(),
+    val roomSettingsSync: RoomSettingsSyncState = RoomSettingsSyncState(),
     val notice: UiNotice? = null,
     val error: String? = null,
 )

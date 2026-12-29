@@ -5,11 +5,10 @@ import com.composables.icons.lucide.Camera
 import com.composables.icons.lucide.DoorClosed
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.LogIn
-import com.composables.icons.lucide.LogOut
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.UserRound
-import io.github.yueby.musictogether.ui.designsystem.AppChip
+import io.github.yueby.musictogether.ui.designsystem.AppTabRow
 import io.github.yueby.musictogether.ui.designsystem.AppTag
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,21 +24,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,8 +50,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,6 +67,7 @@ import io.github.yueby.musictogether.model.AppState
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
 import io.github.yueby.musictogether.ui.designsystem.LocalAppWindowSheet
 import io.github.yueby.musictogether.ui.designsystem.AppButton
+import io.github.yueby.musictogether.ui.designsystem.AppGroupCard
 import io.github.yueby.musictogether.ui.designsystem.AppTextField
 
 private enum class AdminSection { Users, Rooms, Proxy }
@@ -88,12 +92,12 @@ internal fun AccountSection(state: AppState, viewModel: MusicTogetherViewModel) 
         contentPadding = if (LocalAppWindowSheet.current) {
             PaddingValues(vertical = 8.dp)
         } else {
-            PaddingValues(20.dp)
+            PaddingValues(vertical = 12.dp)
         },
-        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        item(key = "profile-header") {
+            AppGroupCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 8.dp, bottom = 6.dp)) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(64.dp)
@@ -168,42 +172,46 @@ internal fun AccountSection(state: AppState, viewModel: MusicTogetherViewModel) 
                     }
                 }
                 if (state.accountLoading || state.accountBusy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                }
             }
         }
 
-        item {
-            SettingsTitle("个人资料")
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        settingsGroup("个人资料", "profile") {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppTextField(
                     value = state.nickname,
                     onValueChange = viewModel::updateNickname,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     label = "昵称",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 )
+                if (state.nickname.trim() != profile?.nickname && state.nickname.isNotBlank()) {
+                    Text("昵称尚未保存，创建或加入房间时会尝试同步。", style = MiuixTheme.textStyles.footnote1)
+                }
                 AppButton(
                     text = "保存",
                     onClick = viewModel::saveNickname,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     enabled = !state.accountBusy && state.nickname.isNotBlank() && state.nickname.trim() != profile?.nickname,
                 )
-            }
-            if (profile == null) {
-                Text(
-                    "首次保存昵称后会创建正式账号，随后可设置账号 ID、头像和密码。",
-                    style = MiuixTheme.textStyles.paragraph,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                if (profile == null) {
+                    Text(
+                        "首次保存昵称后会创建正式账号，随后可设置账号 ID、头像和密码。",
+                        style = MiuixTheme.textStyles.paragraph,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
             }
         }
 
         if (profile != null) {
-            item {
+            settingsGroup("账号 ID", "account-id") {
                 AccountIdEditor(state, viewModel)
             }
         }
 
-        item {
+        settingsGroup("账号安全", "security") {
             AccountAccessControls(state, viewModel)
         }
     }
@@ -217,97 +225,126 @@ private fun AccountIdEditor(state: AppState, viewModel: MusicTogetherViewModel) 
     val normalized = accountId.trim().lowercase()
     val valid = Regex("^[a-z0-9_-]{3,32}$").matches(normalized)
 
-    SettingsTitle("账号 ID")
-    Spacer(Modifier.height(10.dp))
-    AppTextField(
-        value = accountId,
-        onValueChange = { accountId = it.lowercase().take(32) },
-        modifier = Modifier.fillMaxWidth(),
-        label = "账号 ID（3-32 位小写字母、数字、_ 或 -）",
-    )
-    if (profile.hasPassword) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AppTextField(
-            value = currentPassword,
-            onValueChange = { currentPassword = it.take(128) },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            label = "当前密码",
-            visualTransformation = PasswordVisualTransformation(),
+            value = accountId,
+            onValueChange = { accountId = it.lowercase().take(32) },
+            modifier = Modifier.fillMaxWidth(),
+            label = "账号 ID（3-32 位小写字母、数字、_ 或 -）",
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Ascii,
+                imeAction = if (profile.hasPassword) ImeAction.Next else ImeAction.Done,
+            ),
+        )
+        if (profile.hasPassword) {
+            AppTextField(
+                value = currentPassword,
+                onValueChange = { currentPassword = it.take(128) },
+                modifier = Modifier.fillMaxWidth(),
+                label = "当前密码",
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            )
+        }
+        AppButton(
+            text = "保存账号 ID",
+            onClick = { viewModel.updateAccountId(normalized, currentPassword.takeIf { it.isNotBlank() }) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            enabled = !state.accountBusy && valid && normalized != profile.id && (!profile.hasPassword || currentPassword.isNotBlank()),
         )
     }
-    AppButton(
-        text = "保存账号 ID",
-        onClick = { viewModel.updateAccountId(normalized, currentPassword.takeIf { it.isNotBlank() }) },
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        enabled = !state.accountBusy && valid && normalized != profile.id && (!profile.hasPassword || currentPassword.isNotBlank()),
-    )
 }
 
 @Composable
 private fun AccountAccessControls(state: AppState, viewModel: MusicTogetherViewModel) {
     val profile = state.accountProfile
+    var confirmLogout by remember(state.selectedServerUrl, profile?.id) { mutableStateOf(false) }
+    if (confirmLogout && profile != null) {
+        AppDialog(
+            title = "退出当前账号",
+            confirmText = "退出",
+            destructive = true,
+            confirmEnabled = !state.accountBusy,
+            onDismissRequest = { confirmLogout = false },
+            onConfirm = {
+                confirmLogout = false
+                viewModel.logoutIdentity()
+            },
+        ) { Text("退出「${profile.nickname}」后将离开房间，清空本机昵称并以访客身份重新连接。") }
+    }
     var newPassword by remember(profile?.id) { mutableStateOf("") }
     var loginId by remember { mutableStateOf("") }
     var loginPassword by remember { mutableStateOf("") }
 
-    SettingsTitle("账号安全")
-    Spacer(Modifier.height(10.dp))
-    if (profile?.hasPassword == true) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(Lucide.Lock, null, tint = MiuixTheme.colorScheme.primary)
-            Text("当前账号已启用密码", Modifier.weight(1f))
-            Button(onClick = viewModel::logoutIdentity, enabled = !state.accountBusy) {
-                Icon(Lucide.LogOut, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("退出")
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (profile?.hasPassword == true) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Lucide.Lock, null, tint = MiuixTheme.colorScheme.primary)
+                Text("当前账号已启用密码", Modifier.weight(1f))
             }
+            AppButton(
+                text = "退出当前账号",
+                onClick = { confirmLogout = true },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                enabled = !state.accountBusy,
+                primary = false,
+            )
+            return@Column
         }
-        return
-    }
 
-    if (profile != null) {
+        if (profile != null) {
+            AppTextField(
+                value = newPassword,
+                onValueChange = { newPassword = it.take(128) },
+                modifier = Modifier.fillMaxWidth(),
+                label = "设置密码（至少 8 位）",
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            )
+            AppButton(
+                text = "保护当前账号",
+                onClick = { viewModel.setInitialPassword(newPassword) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                enabled = !state.accountBusy && newPassword.length >= 8,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Lucide.LogIn, null)
+            Text("登录已有账号", fontWeight = FontWeight.SemiBold)
+        }
         AppTextField(
-            value = newPassword,
-            onValueChange = { newPassword = it.take(128) },
+            value = loginId,
+            onValueChange = { loginId = it.take(128) },
             modifier = Modifier.fillMaxWidth(),
-            label = "设置密码（至少 8 位）",
+            label = "账号 ID",
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
+        )
+        AppTextField(
+            value = loginPassword,
+            onValueChange = { loginPassword = it.take(128) },
+            modifier = Modifier.fillMaxWidth(),
+            label = "密码",
+            singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
         )
         AppButton(
-            text = "保护当前账号",
-            onClick = { viewModel.setInitialPassword(newPassword) },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            enabled = !state.accountBusy && newPassword.length >= 8,
+            text = "登录",
+            onClick = { viewModel.loginIdentity(loginId, loginPassword) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            enabled = !state.accountBusy && loginId.isNotBlank() && loginPassword.isNotBlank(),
         )
-        HorizontalDivider(Modifier.padding(vertical = 18.dp))
     }
-
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Lucide.LogIn, null)
-        Text("登录已有账号", fontWeight = FontWeight.SemiBold)
-    }
-    AppTextField(
-        value = loginId,
-        onValueChange = { loginId = it.take(128) },
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        label = "账号 ID",
-    )
-    AppTextField(
-        value = loginPassword,
-        onValueChange = { loginPassword = it.take(128) },
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        label = "密码",
-        visualTransformation = PasswordVisualTransformation(),
-    )
-    AppButton(
-        text = "登录",
-        onClick = { viewModel.loginIdentity(loginId, loginPassword) },
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        enabled = !state.accountBusy && loginId.isNotBlank() && loginPassword.isNotBlank(),
-    )
 }
 
 @Composable
@@ -322,19 +359,23 @@ internal fun AdminManagementSection(state: AppState, viewModel: MusicTogetherVie
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("${state.adminUsers.size} 个账号 · ${state.adminRooms.size} 个活跃房间", Modifier.weight(1f))
-            IconButton(onClick = viewModel::loadAdminData, enabled = !state.adminLoading) {
-                if (state.adminLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Icon(Lucide.RefreshCw, "刷新")
+            HapticIconButton(onClick = viewModel::loadAdminData, enabled = !state.adminLoading) {
+                if (state.adminLoading) {
+                    CircularProgressIndicator(
+                        Modifier.size(20.dp).semantics { contentDescription = "正在加载管理数据" },
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(Lucide.RefreshCw, "刷新账号与房间")
+                }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            AppChip(selected = section == AdminSection.Users, onClick = { section = AdminSection.Users }, label = { Text("账号") })
-            AppChip(selected = section == AdminSection.Rooms, onClick = { section = AdminSection.Rooms }, label = { Text("房间") })
-            AppChip(selected = section == AdminSection.Proxy, onClick = { section = AdminSection.Proxy }, label = { Text("代理") })
-        }
+        AppTabRow(
+            tabs = listOf("账号", "房间", "代理"),
+            selectedTabIndex = section.ordinal,
+            onTabSelected = { section = AdminSection.entries[it] },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        )
         when (section) {
             AdminSection.Users -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -415,49 +456,25 @@ internal fun AdminManagementSection(state: AppState, viewModel: MusicTogetherVie
 private fun AudioProxyPolicySection(state: AppState, viewModel: MusicTogetherViewModel) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
     ) {
-        item {
-            SettingsTitle("音频传输")
-        }
-        item {
+        item(key = "audio-proxy-info") {
             Text(
                 "B站始终通过服务器代理播放，Cookie 仅保留在服务端。",
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
                 style = MiuixTheme.textStyles.paragraph,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-        item {
-            AudioProxyPolicyRow(
-                label = "酷狗强制服务器代理",
-                description = "关闭后明文资源优先直连，加密资源仍由服务器代理解密",
+        settingsGroup("音频传输", "audio-proxy") {
+            SwitchPreference(
+                title = "酷狗强制服务器代理",
+                summary = "关闭后明文资源优先直连，加密资源仍由服务器代理解密",
                 checked = state.audioProxyPolicy.kugouForceProxy,
                 enabled = state.adminWorkingId == null,
                 onCheckedChange = viewModel::updateKugouForceProxy,
             )
         }
-    }
-}
-
-@Composable
-private fun AudioProxyPolicyRow(
-    label: String,
-    description: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, fontWeight = FontWeight.Medium)
-            Text(description, style = MiuixTheme.textStyles.paragraph, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
@@ -492,7 +509,7 @@ private fun AdminUserCard(
                     )
                 }
                 if (user.role == "admin") AppTag("管理员")
-                IconButton(onClick = onDelete, enabled = canDelete) {
+                HapticIconButton(onClick = onDelete, enabled = canDelete) {
                     Icon(
                         Lucide.Trash2,
                         "删除账号",
@@ -500,17 +517,20 @@ private fun AdminUserCard(
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppTextField(
-                    value = password,
-                    onValueChange = onPasswordChange,
-                    modifier = Modifier.weight(1f),
-                    label = "新密码（至少 8 位）",
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                )
-                Button(onClick = onResetPassword, enabled = !working && password.length >= 8) { Text("重置") }
-            }
+            AppTextField(
+                value = password,
+                onValueChange = onPasswordChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = "新密码（至少 8 位）",
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            )
+            Button(
+                onClick = onResetPassword,
+                enabled = !working && password.length >= 8,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("重置") }
         }
     }
 }
@@ -518,28 +538,29 @@ private fun AdminUserCard(
 @Composable
 private fun AdminRoomCard(room: AdminRoom, working: Boolean, onDissolve: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Lucide.DoorClosed, null, tint = MiuixTheme.colorScheme.primary)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(room.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "${room.id} · ${room.userCount} 人 · ${if (room.hidden) "隐藏" else "公开"} · " +
-                        "${if (room.permanent) "永久" else "临时"}${room.currentTrackTitle?.let { " · $it" }.orEmpty()}",
-                    style = MiuixTheme.textStyles.paragraph,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Lucide.DoorClosed, null, tint = MiuixTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(room.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${room.id} · ${room.userCount} 人 · ${if (room.hidden) "隐藏" else "公开"} · " +
+                            "${if (room.permanent) "永久" else "临时"}${room.currentTrackTitle?.let { " · $it" }.orEmpty()}",
+                        style = MiuixTheme.textStyles.paragraph,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Button(onClick = onDissolve, enabled = !working) { Text("解散") }
+            Button(
+                onClick = onDissolve,
+                enabled = !working,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text("解散") }
         }
     }
-}
-
-@Composable
-private fun SettingsTitle(text: String) {
-    Text(text, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold)
 }
 
 private sealed interface AdminConfirmation {
