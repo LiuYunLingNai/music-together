@@ -2,8 +2,8 @@
 // and 100vh to zero during edge-to-edge layout. Resolve the stage's height in
 // CSS pixels before any renderer measures its canvas, and refresh on rotation.
 export function updateStageViewport(fallbackWidth = 0, fallbackHeight = 0) {
-  const width = window.innerWidth || fallbackWidth;
-  const height = window.innerHeight || fallbackHeight;
+  const width = fallbackWidth > 0 ? fallbackWidth : window.innerWidth;
+  const height = fallbackHeight > 0 ? fallbackHeight : window.innerHeight;
   if (width <= 0 || height <= 0) return;
   document.documentElement.style.setProperty(
     "--folia-viewport-height",

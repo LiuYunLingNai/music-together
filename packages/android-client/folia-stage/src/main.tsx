@@ -27,7 +27,6 @@ import {
   audioPower as power,
   lyricCurrentTime as time,
   currentTime,
-  actuallyPlaying,
 } from "../.work/src/stores/motionSignals";
 import { annotateLyricLines } from "../.work/src/utils/lyrics/renderHints";
 import {
@@ -82,8 +81,10 @@ class StageBoundary extends Component<
   }
 }
 let documentGeneration = 0;
+let activeStageMode = "sonnet";
 function App() {
   const [mode, setMode] = useState("sonnet");
+  activeStageMode = mode;
   const [props, setProps] = useState(initial);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settings = useVisualizerSettingsStore();
@@ -132,11 +133,15 @@ function App() {
           void loadIcuFolia().then((ready) => {
             if (!mounted || !ready || generation !== documentGeneration) return;
             const baked = applyAutoWordSegmentation({ lines: next.lines });
-            if (baked) setProps((p) => ({ ...p, lines: baked.lines }));
+            if (baked) {
+              setProps((p) => ({ ...p, lines: baked.lines }));
+              usePlaybackStore.setState({ lyrics: { lines: baked.lines } });
+            }
           });
       },
       mode: (id: string) => {
         if (stageEntries.some((entry) => entry.mode === id)) {
+          activeStageMode = id;
           setMode(id);
           useVisualizerSettingsStore.setState({ visualizerMode: id });
         }
@@ -144,14 +149,17 @@ function App() {
       frame: (data: any) => {
         time.set(data.position);
         currentTime.set(data.playbackPosition ?? data.position);
-        actuallyPlaying.set(data.paused ? 0 : 1);
-        usePlaybackStore.setState({
-          playerState: data.paused ? "PAUSED" : "PLAYING",
-          currentLineIndex: data.lineIndex,
-        });
-        window.dispatchEvent(
-          new CustomEvent("kinetic:time", { detail: { time: data.position } }),
-        );
+        const nextPlayerState = data.paused ? "PAUSED" : "PLAYING";
+        const prevPlayback = usePlaybackStore.getState();
+        if (
+          prevPlayback.playerState !== nextPlayerState ||
+          prevPlayback.currentLineIndex !== data.lineIndex
+        ) {
+          usePlaybackStore.setState({
+            playerState: nextPlayerState,
+            currentLineIndex: data.lineIndex,
+          });
+        }
         power.set(data.power || 0);
         for (const key of ["bass", "lowMid", "mid", "vocal", "treble"] as const)
           bands[key].set(data[key] || 0);
@@ -172,26 +180,9 @@ function App() {
         );
       },
     };
-    const seek = (event: Event) => {
-      const position = (event as CustomEvent).detail?.time;
-      if (Number.isFinite(position) && position >= 0)
-        window.MusicTogetherStage?.postMessage(
-          JSON.stringify({ event: "editorSeek", position }),
-        );
-    };
-    const toggle = (event: Event) =>
-      window.MusicTogetherStage?.postMessage(
-        JSON.stringify({
-          event: (event as CustomEvent).detail?.playing ? "play" : "pause",
-        }),
-      );
-    window.addEventListener("kinetic:seek", seek);
-    window.addEventListener("kinetic:toggle-play", toggle);
     window.MusicTogetherStage?.postMessage(JSON.stringify({ event: "ready" }));
     return () => {
       mounted = false;
-      window.removeEventListener("kinetic:seek", seek);
-      window.removeEventListener("kinetic:toggle-play", toggle);
       delete (window as any).FoliaStage;
     };
   }, []);

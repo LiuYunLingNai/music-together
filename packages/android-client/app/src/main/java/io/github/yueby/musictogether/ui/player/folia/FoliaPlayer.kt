@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,6 +82,8 @@ internal fun FoliaPlayer(
     appState: AppState,
     viewModel: MusicTogetherViewModel,
     visible: Boolean,
+    keepWebViewAlive: Boolean = false,
+    backEnabled: Boolean = visible,
     onExit: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenChat: () -> Unit,
@@ -87,7 +91,17 @@ internal fun FoliaPlayer(
     val room = appState.room ?: return
     val player by viewModel.playerState.collectAsStateWithLifecycle()
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val active = visible && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val active = visible && resumed
+    // Keep live lyrics, audio spectrum, and WebGL animation running while a RoomPanel drawer is open.
+    val stageRunning = (visible || keepWebViewAlive) && resumed
+    val accessibility = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+    var exploring by remember(accessibility) { mutableStateOf(accessibility?.isTouchExplorationEnabled == true) }
+    DisposableEffect(accessibility) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { exploring = it }
+        accessibility?.addTouchExplorationStateChangeListener(listener)
+        onDispose { accessibility?.removeTouchExplorationStateChangeListener(listener) }
+    }
     val track = player.track ?: room.currentTrack
     val offset = lyricOffsetKey(track)?.let(appState.lyricOffsets::get) ?: 0
     val lyrics = appState.lyrics.takeIf { it.trackId == track?.id }
@@ -99,7 +113,7 @@ internal fun FoliaPlayer(
     val timeline = rememberAmllPlaybackTimeline(
         groups = groups,
         rawPositionMs = foliaLyricPositionMs(player.positionSeconds, offset),
-        isPlaying = player.playing && active,
+        isPlaying = player.playing && stageRunning,
         resetKey = track?.id to offset,
         minimumFrameIntervalNanos = policy.minimumFrameIntervalNanos,
     )
@@ -124,8 +138,18 @@ internal fun FoliaPlayer(
     var webView by remember { mutableStateOf<FoliaWebView?>(null) }
     var ready by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val document = remember(track, appState.lyrics, appState.playerDisplaySettings) {
-        foliaDocument(track, appState.lyrics, appState.playerDisplaySettings, preserveAlternateText = true).toString()
+    val s = appState.playerDisplaySettings
+    // Key only on fields foliaDocument actually reads so toggling system/floating lyrics won't re-run ICU segmentation.
+    val document = remember(
+        track,
+        appState.lyrics,
+        s.lyricFontScale,
+        s.lyricSubFontScale,
+        s.showTranslation,
+        s.showRomanization,
+        s.lyricFontWeight,
+    ) {
+        foliaDocument(track, appState.lyrics, s, preserveAlternateText = true).toString()
     }
     val latestPlayer by rememberUpdatedState(player)
     val latestChrome by rememberUpdatedState(chromeVisible || pickerVisible || settingsVisible)
@@ -138,23 +162,26 @@ internal fun FoliaPlayer(
         chromeVisible = true
         interaction++
     }
-    BackHandler(enabled = visible && pickerVisible) { pickerVisible = false; reveal() }
-    BackHandler(enabled = visible && settingsVisible) { settingsVisible = false; webView?.showSettings(false); reveal() }
-    LaunchedEffect(chromeVisible, pickerVisible, settingsVisible, interaction, active, error) {
-        if (chromeVisible && !pickerVisible && !settingsVisible && active && error == null) {
+    BackHandler(enabled = backEnabled && pickerVisible) { pickerVisible = false; reveal() }
+    BackHandler(enabled = backEnabled && settingsVisible) { settingsVisible = false; webView?.showSettings(false); reveal() }
+    val pinnedChrome = !player.controlPlaying || exploring || pickerVisible || settingsVisible || track == null || error != null
+    LaunchedEffect(chromeVisible, pinnedChrome, interaction, active) {
+        if (pinnedChrome) {
+            chromeVisible = true
+        } else if (chromeVisible && active) {
             delay(4_500)
             chromeVisible = false
         }
     }
     LaunchedEffect(modeId) { error = null; webView?.selectMode(mode.id) }
-    DisposableEffect(active, mode) {
-        val analyze = active && mode != FoliaStageMode.Still && mode != FoliaStageMode.Blank
+    DisposableEffect(stageRunning, mode) {
+        val analyze = stageRunning && mode != FoliaStageMode.Still && mode != FoliaStageMode.Blank
         if (analyze) AudioSpectrum.acquire()
         onDispose { if (analyze) AudioSpectrum.release() }
     }
-    LaunchedEffect(webView, ready, active, policy, timeline) {
+    LaunchedEffect(webView, ready, stageRunning, policy, timeline) {
         val stage = webView ?: return@LaunchedEffect
-        if (!active || !ready) return@LaunchedEffect
+        if (!stageRunning || !ready) return@LaunchedEffect
         var previousFrame = 0L
         var previousPayload: String? = null
         while (isActive) {
@@ -167,6 +194,7 @@ internal fun FoliaPlayer(
                 previousFrame = now
                 val position = timeline.positionMs.value
                 val bins = if (latestPlayer.playing) AudioSpectrum.latest else FloatArray(0)
+                val spectralBands = if (latestPlayer.playing) AudioSpectrum.bands else FloatArray(5)
                 val frame = JSONObject().apply {
                     put("position", position / 1_000.0)
                     put("playbackPosition", latestPlayer.positionSeconds)
@@ -175,13 +203,9 @@ internal fun FoliaPlayer(
                     put("chromeHidden", !latestChrome)
                     put("staticMode", latestStatic || latestMode == FoliaStageMode.Still)
                     put("power", if (bins.isEmpty()) 0.0 else bins.average())
-                    val bands = listOf("bass", "lowMid", "mid", "vocal", "treble")
-                    bands.forEachIndexed { index, band ->
-                        val from = index * bins.size / bands.size
-                        val to = (index + 1) * bins.size / bands.size
-                        var sum = 0f
-                        for (bin in from until to) sum += bins[bin]
-                        put(band, if (to > from) sum / (to - from) else 0f)
+                    val bandNames = listOf("bass", "lowMid", "mid", "vocal", "treble")
+                    bandNames.forEachIndexed { index, band ->
+                        put(band, spectralBands.getOrElse(index) { 0f })
                     }
                     put("spectrum", JSONArray().apply { bins.forEach { put(it.toInt().coerceIn(0, 255)) } })
                 }
@@ -198,19 +222,22 @@ internal fun FoliaPlayer(
         // Destroy covered/backgrounded renderers, workers and WebGL contexts.
         // A system document picker covers this Activity. Retain the requesting
         // WebView until its result arrives, while the frame/FFT jobs stay paused.
-        if (active || (visible && returningFromFilePicker)) {
+        if (stageRunning || (visible && returningFromFilePicker)) {
             AndroidView(
                 factory = { context ->
-                    FoliaWebView(context, onChooseFiles = { params, callback ->
-                        fileCallback?.onReceiveValue(null)
-                        fileCallback = callback
-                        returningFromFilePicker = true
-                        runCatching { filePicker.launch(foliaFileChooserIntent(params)) }.onFailure {
+                    FoliaWebView(
+                        context,
+                        onChooseFiles = { params, callback ->
                             fileCallback?.onReceiveValue(null)
-                            fileCallback = null
-                            returningFromFilePicker = false
-                        }
-                    }) { event, position ->
+                            fileCallback = callback
+                            returningFromFilePicker = true
+                            runCatching { filePicker.launch(foliaFileChooserIntent(params)) }.onFailure {
+                                fileCallback?.onReceiveValue(null)
+                                fileCallback = null
+                                returningFromFilePicker = false
+                            }
+                        },
+                    ) { event, position ->
                         when (event) {
                             "ready" -> { ready = true; error = null }
                             "seek" -> {
@@ -238,7 +265,7 @@ internal fun FoliaPlayer(
                     fileCallback?.onReceiveValue(null); fileCallback = null
                     stage.release(); webView = null; ready = false; settingsVisible = false
                 },
-                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout),
+                modifier = Modifier.fillMaxSize(),
             )
         }
         if (!ready || error != null || track == null || lyrics?.loading == true || (mode != FoliaStageMode.Blank && lyrics?.lines.isNullOrEmpty())) {
@@ -274,7 +301,7 @@ internal fun FoliaPlayer(
                     Text("Folia · " + mode.label, color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
                 }
                 PlayerChatButton(appState.chatUnreadCount, onOpenChat)
-                IconButton(onClick = { webView?.showSettings(true); settingsVisible = true; reveal() }, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { settingsVisible = true; webView?.showSettings(true); reveal() }, modifier = Modifier.size(48.dp)) {
                     Icon(Lucide.SlidersHorizontal, "舞台配置", Modifier.size(24.dp), tint = Color.White)
                 }
                 IconButton(onClick = { pickerVisible = true; reveal() }, modifier = Modifier.size(48.dp)) {

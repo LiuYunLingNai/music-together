@@ -51,12 +51,27 @@ button {
   flex-direction: column;
   width: min(100%, 480px);
   height: 65%;
-  background: var(--st-win);
-  color: var(--st-t1);
+  color-scheme: dark;
+  /* Bridge upstream CustomSelect tokens to the settings-kit dark palette. */
+  --text-primary: var(--st-t1, #f4f4f5);
+  --overlay-medium: var(--st-fill, #303034);
+  --border-color: var(--st-line2, #48484d);
+  background: var(--st-win, #1c1c1e);
+  color: var(--st-t1, #f4f4f5);
   font-size: 14px;
   border-radius: 16px 16px 0 0;
   box-shadow: 0 -4px 24px #0004;
   outline: none;
+}
+.folia-settings [role="combobox"] {
+  background-color: var(--st-fill, #303034);
+  color: var(--st-t1, #f4f4f5);
+  border: 1px solid var(--st-line, #343438);
+}
+.folia-settings [role="combobox"][aria-expanded="true"],
+.folia-settings [role="combobox"]:hover:not(:disabled) {
+  background-color: var(--st-fill2, #3d3d42);
+  border-color: var(--st-line2, #48484d);
 }
 .folia-settings-scroll {
   overflow-y: auto;

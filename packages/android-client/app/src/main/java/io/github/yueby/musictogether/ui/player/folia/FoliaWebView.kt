@@ -35,13 +35,6 @@ internal class FoliaWebView(
     private var sentMode: String? = null
     private val loader = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
-        // JIZURA uses a root-relative iframe URL in the original renderer.
-        .addPathHandler("/jizura/", WebViewAssetLoader.PathHandler { path ->
-            runCatching {
-                val type = if (path.endsWith(".html")) "text/html" else "text/javascript"
-                WebResourceResponse(type, "UTF-8", context.assets.open("folia/jizura/" + path))
-            }.getOrNull()
-        })
         .build()
 
     init {
@@ -90,7 +83,7 @@ internal class FoliaWebView(
                 if (event == "ready") {
                     ready = true
                     updateViewportSize()
-                    documentPayload?.let { evaluateJavascript("window.FoliaStage.document(" + it + ")", null) }
+                    documentPayload?.let { evaluateJavascript("window.FoliaStage?.document(" + it + ")", null) }
                     selectMode(modeId)
                 }
                 if (event in setOf("ready", "tap", "error", "seek", "editorSeek", "play", "pause", "settingsOpen", "settingsClose")) {
@@ -105,22 +98,22 @@ internal class FoliaWebView(
     fun updateDocument(payload: String) {
         if (payload == documentPayload) return
         documentPayload = payload
-        if (ready) evaluateJavascript("window.FoliaStage.document(" + payload + ")", null)
+        if (ready) evaluateJavascript("window.FoliaStage?.document(" + payload + ")", null)
     }
 
     fun selectMode(id: String) {
         modeId = id
         if (!ready || sentMode == id) return
         sentMode = id
-        evaluateJavascript("window.FoliaStage.mode(" + JSONObject.quote(id) + ")", null)
+        evaluateJavascript("window.FoliaStage?.mode(" + JSONObject.quote(id) + ")", null)
     }
 
     fun updateFrame(payload: String) {
-        if (ready) evaluateJavascript("window.FoliaStage.frame(" + payload + ")", null)
+        if (ready) evaluateJavascript("window.FoliaStage?.frame(" + payload + ")", null)
     }
 
     fun showSettings(open: Boolean) {
-        if (ready) evaluateJavascript("window.FoliaStage.settings($open)", null)
+        if (ready) evaluateJavascript("window.FoliaStage?.settings($open)", null)
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {

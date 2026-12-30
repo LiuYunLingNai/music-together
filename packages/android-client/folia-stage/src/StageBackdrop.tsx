@@ -23,8 +23,7 @@ export default function StageBackdrop({
           ...props,
           config: props.background,
           staticMode: backgroundStatic,
-          // Sonic and Particles expose freezing as `paused`; Sora/Latent also
-          // have staticMode. Feed both contracts from the background preference.
+          // Sora/Latent expose freezing via staticMode and paused.
           paused: backgroundStatic || props.paused || false,
           isDaylight: props.isDaylight ?? false,
         })}
@@ -32,7 +31,7 @@ export default function StageBackdrop({
     );
   }
   if (
-    ["still", "kinetic"].includes(mode) ||
+    ["still", "machi"].includes(mode) ||
     (mode === "nebbia" &&
       props.visualizerTunings?.nebbia?.behind !== "backdrop")
   )

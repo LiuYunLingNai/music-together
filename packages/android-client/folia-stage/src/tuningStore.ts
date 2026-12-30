@@ -118,9 +118,7 @@ function normalizeDisplay(raw: any) {
       "latent",
       "monet",
       "nomand",
-      "sonic",
       "sora",
-      "particles",
     ].includes(input.backgroundMode)
   )
     result.backgroundMode = input.backgroundMode;

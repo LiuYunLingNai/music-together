@@ -6,6 +6,10 @@ export const usePlaybackStore = create<any>(() => ({
   playerState: "PAUSED",
   currentLineIndex: -1,
 }));
+export const setAudioSrc = (_src?: unknown) => {};
+export const setDuration = (_duration?: unknown) => {};
+export const setPlaybackRoute = (_route?: unknown) => {};
+export const setPlayerState = (_state?: unknown) => {};
 export const selectDisplaySong = (s: any) => s.currentSong;
 export const selectDisplayPlayerState = (s: any) => s.playerState;
 export const selectDisplayLyrics = (s: any) => s.lyrics;

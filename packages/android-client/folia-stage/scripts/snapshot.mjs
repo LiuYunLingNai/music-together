@@ -5,9 +5,11 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import ts from "typescript";
 
-const sourceRoot = path.resolve(process.argv[2] ?? "");
-if (!process.argv[2])
-  throw new Error("Usage: node scripts/snapshot.mjs <upstream-checkout>");
+const fresh = process.argv.includes("--fresh");
+const sourceArg = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
+const sourceRoot = path.resolve(sourceArg ?? "");
+if (!sourceArg)
+  throw new Error("Usage: node scripts/snapshot.mjs <upstream-checkout> [--fresh]");
 const revision = execFileSync(
   "git",
   [
@@ -23,10 +25,12 @@ const revision = execFileSync(
 if (!fs.readFileSync("UPSTREAM.md", "utf8").includes(revision))
   throw new Error("Snapshot checkout does not match UPSTREAM.md");
 const files = new Set(
-  execFileSync("tar", ["-tzf", "upstream-source.tar.gz"], { encoding: "utf8" })
-    .trim()
-    .split(/\r?\n/)
-    .filter((file) => !file.endsWith("/")),
+  !fresh && fs.existsSync("upstream-source.tar.gz")
+    ? execFileSync("tar", ["-tzf", "upstream-source.tar.gz"], { encoding: "utf8" })
+        .trim()
+        .split(/\r?\n/)
+        .filter((file) => !file.endsWith("/"))
+    : [],
 );
 const boundaries = new Set([
   "services/db.ts",
@@ -46,7 +50,7 @@ const boundaries = new Set([
 ]);
 const seeds = [
   ...fs.globSync("src/components/visualizer/*/entry.tsx", { cwd: sourceRoot }),
-  ...["common", "latent", "monet", "nomand", "sonic", "sora", "particles"].map(
+  ...["common", "latent", "monet", "nomand", "sora"].map(
     (mode) => `src/components/visualizer/backgrounds/${mode}/entry.tsx`,
   ),
   "src/components/modal/settings/kit/index.ts",
@@ -54,6 +58,11 @@ const seeds = [
   "src/components/visualizer/window/SubtitleOverlayRowsSetting.tsx",
   "src/stores/useVisualizerAssetStore.ts",
   "src/components/visualizer/VisualizerHarmonyOverlay.tsx",
+  "dev/icuFolia/icuFoliaDataPlugin.mjs",
+  ...fs.globSync("dev/icuFolia/jieba/*", { cwd: sourceRoot }),
+  ...(fs.existsSync(path.join(sourceRoot, "dev/nebbia/nebbiaStrokesPlugin.mjs"))
+    ? ["dev/nebbia/nebbiaStrokesPlugin.mjs"]
+    : []),
 ];
 const queue = [...seeds];
 // Native host files also import upstream helpers directly. Include those roots
@@ -128,6 +137,7 @@ while (queue.length) {
   }
 }
 const staging = path.resolve(".work/source-snapshot");
+fs.rmSync(staging, { recursive: true, force: true });
 fs.mkdirSync(staging, { recursive: true });
 for (const file of files) {
   const target = path.join(staging, file);

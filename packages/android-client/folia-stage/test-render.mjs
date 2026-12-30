@@ -14,7 +14,6 @@ const server = http.createServer((req, res) => {
   let url = new URL(req.url, "http://localhost");
   let relative = url.pathname.replace(/^\/assets\/folia\//, "");
   if (relative === "") relative = "index.html";
-  if (relative.startsWith("/jizura/")) relative = relative.slice(1);
   if (relative === "/favicon.ico") {
     res.writeHead(204).end();
     return;
@@ -51,16 +50,17 @@ const modes = [
   "claddagh",
   "diorama",
   "fume",
-  "kinetic",
   "lumiere",
   "machi",
+  "metaphor",
+  "miro",
   "monet",
   "nebbia",
   "partita",
   "pendolo",
-  "prompt",
   "tempera",
   "tilt",
+  "tune",
 ];
 const upstreamModes = fs
   .readFileSync(".work/src/types/visualizerModes.ts", "utf8")
@@ -78,10 +78,13 @@ const nativeModes = [
     .split("\n}")[0]
     .matchAll(/\("([a-z]+)",/g),
 ].map((match) => match[1]);
+const nonBlankModes = modes.filter((id) => id !== "blank");
+const nonBlankNativeModes = nativeModes.filter((id) => id !== "blank");
 if (
-  JSON.stringify([...modes].sort()) !==
+  JSON.stringify([...nonBlankModes].sort()) !==
     JSON.stringify([...upstreamModes].sort()) ||
-  JSON.stringify([...modes].sort()) !== JSON.stringify([...nativeModes].sort())
+  JSON.stringify([...nonBlankModes].sort()) !==
+    JSON.stringify([...nonBlankNativeModes].sort())
 )
   throw new Error("Native and browser stage lists do not match upstream");
 const results = [];
@@ -193,11 +196,6 @@ for (const viewport of [
       });
     } catch (e) {
       errors.push(e.message);
-    }
-    if (mode === "kinetic") {
-      const frame = page.frames().find((f) => f.url().includes("/jizura/"));
-      if (!frame || (await frame.locator("canvas").count()) === 0)
-        errors.push("JIZURA canvas missing");
     }
     try {
       await page.evaluate(() => {
@@ -452,7 +450,7 @@ for (const viewport of [
     .click();
   await stageText.waitFor();
   await dialog.getByRole("button", { name: "背景", exact: true }).click();
-  for (let index = 2; index < 9; index++) {
+  for (let index = 2; index < 7; index++) {
     await dialog.getByRole("combobox").first().click();
     const option = page.getByRole("option").nth(index);
     const background = await option.innerText();
@@ -566,25 +564,6 @@ for (const viewport of [
   await page.screenshot({
     path: `.work/screens/settings-${viewport.width}.png`,
   });
-  await page.evaluate(() => window.FoliaStage.mode("kinetic"));
-  await dialog.getByRole("button", { name: /打开原版编辑台/ }).click();
-  await page.locator('iframe[src="/jizura/editor.html"]').waitFor();
-  await page.waitForFunction(
-    () =>
-      [...document.querySelectorAll("iframe")].some(
-        (frame) => frame.contentWindow?.J?.uiApi,
-      ),
-    null,
-    { timeout: 15000 },
-  );
-  const editor = page
-    .frames()
-    .find((frame) => frame.url().includes("/jizura/editor.html"));
-  if (!editor) errors.push("Original JIZURA editor did not open");
-  else
-    await editor.waitForFunction(() => Boolean(window.J?.uiApi), null, {
-      timeout: 15000,
-    });
   await page.evaluate(() => window.FoliaStage.settings(false));
   if (await dialog.count()) errors.push("Settings dialog did not close");
   results.push({ test: "settings-persistence", viewport, errors });

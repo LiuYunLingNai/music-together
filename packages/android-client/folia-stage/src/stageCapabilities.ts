@@ -9,8 +9,10 @@ export const hasStaticStage = (mode: string) =>
     "monet",
     "nebbia",
     "lumiere",
-    "prompt",
+    "metaphor",
+    "miro",
     "tempera",
+    "tune",
   ].includes(mode);
 export const hasCanvasQuality = (mode: string) =>
   [
@@ -22,8 +24,10 @@ export const hasCanvasQuality = (mode: string) =>
     "nebbia",
     "lumiere",
     "diorama",
+    "metaphor",
     "pendolo",
     "tempera",
+    "tune",
   ].includes(mode);
 export const hasCanvasAntialias = (mode: string) =>
   [
@@ -32,8 +36,10 @@ export const hasCanvasAntialias = (mode: string) =>
     "machi",
     "lumiere",
     "diorama",
+    "metaphor",
     "pendolo",
     "tempera",
+    "tune",
   ].includes(mode);
 export const hasAnimationIntensity = (mode: string) =>
   [
@@ -44,6 +50,7 @@ export const hasAnimationIntensity = (mode: string) =>
     "claddagh",
     "diorama",
     "fume",
+    "miro",
     "pendolo",
     "tilt",
   ].includes(mode);

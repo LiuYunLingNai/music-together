@@ -18,8 +18,9 @@ const hostModules = {
   "services/db.ts": "db.ts",
   "utils/lyrics/parserCore.ts": "interlude.ts",
   "services/phoneInsets.ts": "phoneInsets.ts",
-  "components/visualizer/kinetic/saveExportFile.ts": "saveExportFile.ts",
   "i18n/config.ts": "i18n.ts",
+  "utils/localMetadataWorkerClient.ts": "localMetadata.ts",
+  "services/navidromeService.ts": "navidromeService.ts",
   "mods/folium/registries/tunings.tsx": "foliumTunings.ts",
   "components/modal/settings/pages/integration/market/MarketEntryButton.tsx":
     "MarketEntryButton.tsx",
@@ -39,19 +40,56 @@ for (const store of [
   hostModules["stores/" + store + ".ts"] = "hostStores.ts";
 }
 
+// Mirror folia-lite's tolerant regex patch helper: runs in enforce:'pre' before Vite/TS strips types.
+const patchCode = (code, rules, label, optional = false) => {
+  let next = code;
+  for (const [pattern, replacement, name] of rules) {
+    const before = next;
+    next = next.replace(pattern, replacement);
+    if (next === before) {
+      if (optional) {
+        console.warn(`[folia-patch] ${label}: "${name}" unmatched (upstream changed?), skipped`);
+        continue;
+      }
+      throw new Error(`[folia-patch] ${label}: "${name}" failed to match source`);
+    }
+  }
+  return next;
+};
+
 export default defineConfig({
   base: "/assets/folia/",
   plugins: [
     {
+      name: "folia-lite-cappella-overrides",
+      enforce: "pre",
+      resolveId(id) {
+        if (id.includes("?upstream")) return null;
+        const clean = id.split("?")[0].replaceAll("\\", "/");
+        const match = clean.match(/(?:^|\/)(CappellaMessageRow|CappellaBubbleParts)(?:\.tsx?)?$/);
+        if (!match) return null;
+        return path.resolve("src/overrides/cappella", `${match[1]}.tsx`);
+      },
+    },
+    {
       name: "native-host-boundaries",
       enforce: "pre",
       resolveId(id, importer) {
-        if (!importer || (!id.startsWith(".") && !id.startsWith("@/"))) return;
-        const candidate = id.startsWith("@/")
-          ? path.resolve(source, id.slice(2))
-          : path.resolve(path.dirname(importer), id);
+        if (!importer) return;
+        const raw = id.split("?")[0];
+        const norm = (p) => p.replaceAll("\\", "/").toLowerCase();
+        const candidate = norm(
+          raw.startsWith("@/")
+            ? path.resolve(source, raw.slice(2))
+            : raw.startsWith(".")
+              ? path.resolve(path.dirname(importer), raw)
+              : path.isAbsolute(raw)
+                ? raw
+                : "",
+        );
+        if (!candidate) return;
         for (const [file, replacement] of Object.entries(hostModules)) {
-          const original = path.join(source, file);
+          const original = norm(path.join(source, file));
           if (
             candidate === original ||
             candidate === original.replace(/\.(tsx?|jsx?)$/, "")
@@ -61,99 +99,82 @@ export default defineConfig({
         }
       },
       transform(code, id) {
-        if (
-          id.replaceAll("\\", "/").endsWith("/tempera/TemperaSettingsPanel.tsx")
-        ) {
-          const depthRow =
-            "{DEPTH_CONTROLS.map(control => (\n                    <SliderRow\n                        {...drag}\n                        sub\n                        key={control.key}";
-          if (!code.includes(depthRow))
-            throw new Error(
-              "Folia depth controls changed; review unavailable beat effect settings",
-            );
-          return code
-            .replace(
-              depthRow,
-              depthRow +
-                '\n                        disabled\n                        note="此效果依赖尚未接入的智能拍点分析"',
-            )
-            .replace(
-              "<Row label={t('options.temperaDepthStrength')} hint={t('options.temperaDepthStrengthHint')} />",
-              "<Row label={t('options.temperaDepthStrength')} hint=\"此效果依赖尚未接入的智能拍点分析\" />",
-            );
+        const file = id.replaceAll("\\", "/");
+        if (file.endsWith("/tempera/TemperaSettingsPanel.tsx")) {
+          return patchCode(
+            code,
+            [
+              [
+                /(<SliderRow[\s\S]*?key=\{control\.key\})/,
+                '$1\n                        disabled\n                        note="此效果依赖尚未接入的智能拍点分析"',
+                "disable depth sliders",
+              ],
+              [
+                /<Row\s+label=\{t\(['"]options\.temperaDepthStrength['"]\)\}\s+hint=\{t\(['"]options\.temperaDepthStrengthHint['"]\)\}\s*\/>/,
+                '<Row label={t(\'options.temperaDepthStrength\')} hint="此效果依赖尚未接入的智能拍点分析" />',
+                "explain depth strength",
+              ],
+            ],
+            "TemperaSettingsPanel",
+            true,
+          );
         }
-        if (id.replaceAll("\\", "/").endsWith("/partita/PartitaChunk.tsx")) {
-          const initial =
-            "useState<'waiting' | 'active' | 'passed'>('waiting')";
-          if (!code.includes(initial))
-            throw new Error(
-              "Folia Partita chunk state changed; review clock initialization",
-            );
-          return code
-            .replace("useMemo, useState", "useMemo, useState, useEffect")
-            .replace(
-              initial,
-              `useState<'waiting' | 'active' | 'passed'>(() => {
+        if (file.endsWith("/partita/PartitaChunk.tsx")) {
+          return patchCode(
+            code,
+            [
+              [/useMemo,\s*useState/, "useMemo, useState, useEffect", "import useEffect"],
+              [
+                /useState<'waiting' \| 'active' \| 'passed'>\('waiting'\)/,
+                `useState<'waiting' | 'active' | 'passed'>(() => {
               const now = currentTime.get();
               const end = getGlowWordActiveEndTime(chunkWords[chunkWords.length - 1], renderProfile);
               return now > end ? 'passed' : now >= chunkWords[0].startTime - renderProfile.wordLookahead ? 'active' : 'waiting';
             })`,
-            )
-            .replace(
-              "const activeColor =",
-              `useEffect(() => {
+                "init chunk status from clock",
+              ],
+              [
+                /const activeColor\s*=/,
+                `useEffect(() => {
               const now = currentTime.get();
               setChunkStatus(now > chunkEndTime ? 'passed' : now >= chunkStartTime - renderProfile.wordLookahead ? 'active' : 'waiting');
             }, [chunkWords, renderProfile, currentTime, chunkStartTime, chunkEndTime]);
             const activeColor =`,
-            );
+                "sync chunk status effect",
+              ],
+            ],
+            "PartitaChunk",
+            true,
+          );
         }
-        if (id.replaceAll("\\", "/").endsWith("/visualizer/GlowWord.tsx")) {
-          const initial =
-            "useState<'waiting' | 'active' | 'passed'>('waiting')";
-          if (!code.includes(initial))
-            throw new Error(
-              "Folia GlowWord state changed; review clock initialization",
-            );
-          // Paused playback and a late segmentation result may mount words after
-          // the last clock event. Read the shared clock on mount and word changes.
-          return code
-            .replace("useMemo, useState", "useMemo, useState, useEffect")
-            .replace(
-              initial,
-              `useState<'waiting' | 'active' | 'passed'>(() => {
+        if (file.endsWith("/visualizer/GlowWord.tsx")) {
+          return patchCode(
+            code,
+            [
+              [/useMemo,\s*useState/, "useMemo, useState, useEffect", "import useEffect"],
+              [
+                /useState<'waiting' \| 'active' \| 'passed'>\('waiting'\)/,
+                `useState<'waiting' | 'active' | 'passed'>(() => {
               const now = currentTime.get();
               const end = getGlowWordActiveEndTime(word, renderProfile);
               return now > end ? 'passed' : now >= word.startTime - renderProfile.wordLookahead ? 'active' : 'waiting';
             })`,
-            )
-            .replace(
-              "const graphemeTimings =",
-              `useEffect(() => {
+                "init word status from clock",
+              ],
+              [
+                /const graphemeTimings\s*=/,
+                `useEffect(() => {
               const now = currentTime.get();
               setStatus(now > activeEndTime ? 'passed' : now >= word.startTime - renderProfile.wordLookahead ? 'active' : 'waiting');
             }, [word, renderProfile, currentTime, activeEndTime]);
             const graphemeTimings =`,
-            );
-        }
-        if (
-          !id
-            .replaceAll("\\", "/")
-            .endsWith("/visualizer/partita/partitaLayout.ts")
-        )
-          return;
-        // Upstream can return an empty layout when its width candidates exceed
-        // the row budget. The native shell now fits complete groups, so keep
-        // the existing grouping rather than dropping a long lyric entirely.
-        const fallback =
-          "return { ...EMPTY_PARTITA_LAYOUT, totalGraphemes };\n};\n\nexport const buildPartitaLayoutCacheKey";
-        if (!code.includes(fallback))
-          throw new Error(
-            "Folia Partita fallback changed; review native fit adaptation",
+                "sync word status effect",
+              ],
+            ],
+            "GlowWord",
+            true,
           );
-        return code.replace(
-          fallback,
-          "return assembleLayout(passARowConfigs, line, totalGraphemes, legacyDensity, perspective);\n};\n\nexport const buildPartitaLayoutCacheKey",
-        );
+        }
       },
     },
     react(),
@@ -172,11 +193,16 @@ export default defineConfig({
       },
     },
   ],
-  resolve: { alias: [{ find: "@", replacement: source }] },
+  resolve: {
+    alias: [
+      { find: "@folia/folium-source-kit", replacement: path.resolve("src/foliumSourceKit.ts") },
+      { find: "@", replacement: source },
+    ],
+  },
   build: { target: "es2022", outDir: "dist", emptyOutDir: true },
   define: {
     __APP_VERSION__: JSON.stringify("android-stage"),
-    __BUILD_COMMIT__: JSON.stringify("local"),
+    __BUILD_COMMIT__: JSON.stringify("dee99ca4"),
     __BUILD_KIND__: JSON.stringify("stable"),
     __BUILD_REPO__: JSON.stringify(""),
   },

@@ -22,7 +22,17 @@ async function transaction<T>(
 }
 export const getFromCache = async <T>(key: string): Promise<T | null> =>
   (await transaction("readonly", (store) => store.get(key))) ?? null;
+export const getFromCacheWithMigration = async <T>(
+  key: string,
+  migrate?: (value: T) => { value: T; changed?: boolean },
+): Promise<T | null> => {
+  const value = await getFromCache<T>(key);
+  if (value === null || !migrate) return value;
+  const result = migrate(value);
+  return result.value;
+};
 export const saveToCache = (key: string, value: unknown) =>
   transaction("readwrite", (store) => store.put(value, key));
+export const getLocalSong = async (_id?: unknown) => null;
 export const removeFromCache = (key: string) =>
   transaction("readwrite", (store) => store.delete(key));

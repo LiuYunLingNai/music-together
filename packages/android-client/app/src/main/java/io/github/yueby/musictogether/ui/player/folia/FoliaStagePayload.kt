@@ -10,11 +10,12 @@ import org.json.JSONObject
 
 internal enum class FoliaStageMode(val id: String, val label: String) {
     Sonnet("sonnet", "商籁"), Hanabi("hanabi", "花火"), Machi("machi", "町景"),
-    Luminous("classic", "流光"), Prompt("prompt", "提示词"), Cadenza("cadenza", "心象"),
+    Luminous("classic", "流光"), Cadenza("cadenza", "心象"),
     Partita("partita", "云阶"), Fume("fume", "浮名"), Monet("monet", "莫奈"),
     Nebbia("nebbia", "雾笺"), Lumiere("lumiere", "绘光"), Diorama("diorama", "镜台"),
     Cappella("cappella", "群唱"), Claddagh("claddagh", "回环"), Pendolo("pendolo", "时计"),
-    Tempera("tempera", "凝彩"), Tilt("tilt", "倾诉"), Kinetic("kinetic", "文字 PV"),
+    Tempera("tempera", "凝彩"), Tilt("tilt", "倾诉"),
+    Miro("miro", "米偌"), Metaphor("metaphor", "隐喻"), Tune("tune", "调谐"),
     Still("still", "静止"), Blank("blank", "纯背景"),
 }
 
