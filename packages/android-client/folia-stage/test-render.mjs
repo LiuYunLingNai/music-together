@@ -518,6 +518,7 @@ for (const viewport of [
     .getByRole("listbox", { name: "第一行", exact: true })
     .getByRole("option", { name: "罗马音", exact: true })
     .click();
+  await page.waitForTimeout(350);
   const secondRow = dialog
     .locator(".st-row")
     .filter({ hasText: "第二行" })

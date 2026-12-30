@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "packages/android-client/**"
+      - "!packages/android-client/**/*.md"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
       - "packages/android-client/**"
+      - "!packages/android-client/**/*.md"
       - ".github/workflows/android.yml"
   workflow_dispatch:
     inputs:
@@ -33,14 +35,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  release_info:
-    name: Detect Android version change
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.variant == 'release')
+  detect:
+    name: Detect Android changes and version
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      should_build: ${{ steps.version.outputs.should_build }}
-      should_publish: ${{ steps.version.outputs.should_publish }}
+      version: ${{ steps.info.outputs.version }}
+      should_build: ${{ steps.info.outputs.should_build }}
+      should_publish: ${{ steps.info.outputs.should_publish }}
+      run_folia_checks: ${{ steps.info.outputs.run_folia_checks }}
 
     steps:
       - name: Checkout
@@ -48,11 +50,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect version change
-        id: version
+      - name: Inspect changed files and version
+        id: info
         env:
           EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          VARIANT: ${{ inputs.variant }}
           PUBLISH_RELEASE: ${{ inputs.publish_release }}
         run: |
           set -euo pipefail
@@ -68,9 +72,11 @@ jobs:
           should_publish=false
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            should_build=true
-            should_publish="${PUBLISH_RELEASE:-false}"
-          else
+            if [ "$VARIANT" = "release" ]; then
+              should_build=true
+              should_publish="${PUBLISH_RELEASE:-false}"
+            fi
+          elif [ "$EVENT_NAME" = "push" ]; then
             previous_version=""
             if [ -n "${BEFORE_SHA:-}" ] && ! printf '%s' "$BEFORE_SHA" | grep -Eq '^0+$'; then
               previous_version="$(git show "$BEFORE_SHA:$version_file" 2>/dev/null | sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' | head -n 1 || true)"
@@ -84,9 +90,90 @@ jobs:
             echo "Android version: ${previous_version:-none} -> $current_version"
           fi
 
+          run_folia_checks=false
+          folia_paths=(
+            "packages/android-client/folia-stage"
+            "packages/android-client/app/src/main/java/io/github/yueby/musictogether/ui/player/folia/FoliaStagePayload.kt"
+            ".github/workflows/android.yml"
+          )
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$should_build" = "true" ]; then
+            run_folia_checks=true
+          else
+            base_sha=""
+            if [ "$EVENT_NAME" = "pull_request" ]; then
+              base_sha="${PR_BASE_SHA:-}"
+            elif [ -n "${BEFORE_SHA:-}" ] && ! printf '%s' "$BEFORE_SHA" | grep -Eq '^0+$'; then
+              base_sha="$BEFORE_SHA"
+            fi
+
+            if [ -z "$base_sha" ] || ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
+              run_folia_checks=true
+            elif ! git diff --quiet "$base_sha" "$GITHUB_SHA" -- "${folia_paths[@]}"; then
+              run_folia_checks=true
+            fi
+          fi
+
           echo "version=$current_version" >> "$GITHUB_OUTPUT"
           echo "should_build=$should_build" >> "$GITHUB_OUTPUT"
           echo "should_publish=$should_publish" >> "$GITHUB_OUTPUT"
+          echo "run_folia_checks=$run_folia_checks" >> "$GITHUB_OUTPUT"
+
+  folia_stage:
+    name: Folia stage Chromium checks
+    needs: detect
+    if: needs.detect.outputs.run_folia_checks == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/android-client
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node for Folia stages
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: packages/android-client/folia-stage/package-lock.json
+
+      - name: Install Folia stage dependencies
+        run: npm ci --prefix folia-stage --ignore-scripts --no-audit --no-fund
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('packages/android-client/folia-stage/package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        working-directory: packages/android-client/folia-stage
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+
+      - name: Check all Folia stages in Chromium
+        run: |
+          npm run build --prefix folia-stage
+          cd folia-stage
+          npm run test:render
+
+      - name: Upload Folia render diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: folia-stage-diagnostics-${{ github.run_number }}
+          path: |
+            packages/android-client/folia-stage/.work/render-results.json
+            packages/android-client/folia-stage/.work/screens/
+          if-no-files-found: ignore
+          retention-days: 7
 
   debug:
     name: Debug test build
@@ -125,13 +212,6 @@ jobs:
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Check all Folia stages in Chromium
-        run: |
-          npm run build --prefix folia-stage
-          cd folia-stage
-          npx playwright install --with-deps chromium
-          npm run test:render
-
       - name: Check and build Debug APKs
         run: |
           chmod +x gradlew
@@ -157,8 +237,12 @@ jobs:
 
   release:
     name: Signed Release build
-    needs: release_info
-    if: needs.release_info.outputs.should_build == 'true'
+    needs: [detect, debug, folia_stage]
+    if: |
+      always() &&
+      needs.detect.outputs.should_build == 'true' &&
+      (needs.debug.result == 'success' || needs.debug.result == 'skipped') &&
+      (needs.folia_stage.result == 'success' || needs.folia_stage.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -233,7 +317,7 @@ jobs:
 
       - name: Prepare named Release files and checksums
         env:
-          VERSION: ${{ needs.release_info.outputs.version }}
+          VERSION: ${{ needs.detect.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -248,16 +332,16 @@ jobs:
       - name: Upload signed Release artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: music-together-android-release-v${{ needs.release_info.outputs.version }}
+          name: music-together-android-release-v${{ needs.detect.outputs.version }}
           path: packages/android-client/dist/*
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: needs.release_info.outputs.should_publish == 'true'
+        if: needs.detect.outputs.should_publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.release_info.outputs.version }}
+          VERSION: ${{ needs.detect.outputs.version }}
         run: |
           set -euo pipefail
           tag="v${VERSION}"

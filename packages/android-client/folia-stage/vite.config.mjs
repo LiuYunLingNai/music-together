@@ -100,12 +100,48 @@ export default defineConfig({
       },
       transform(code, id) {
         const file = id.replaceAll("\\", "/");
+        if (file.endsWith("/shared/CustomSelect.tsx")) {
+          return patchCode(
+            code,
+            [
+              [
+                /const handleScroll = \(event: Event\) => \{[\s\S]*?\n\s*\};\n\n\s*updateDropdownPosition\(\);\n\s*window\.addEventListener\('resize', updateDropdownPosition\);\n\s*window\.addEventListener\('scroll', handleScroll, true\);/,
+                `updateDropdownPosition();
+        const anchorRect = containerRef.current?.getBoundingClientRect();
+        const handleScroll = (event: Event) => {
+            if (menuRef.current?.contains(event.target as Node)) {
+                return;
+            }
+            if (compact) {
+                const nextRect = containerRef.current?.getBoundingClientRect();
+                if (
+                    anchorRect &&
+                    nextRect &&
+                    Math.abs(nextRect.top - anchorRect.top) < 1 &&
+                    Math.abs(nextRect.left - anchorRect.left) < 1
+                ) {
+                    return;
+                }
+                close();
+            } else {
+                updateDropdownPosition();
+            }
+        };
+
+        window.addEventListener('resize', updateDropdownPosition);
+        window.addEventListener('scroll', handleScroll, true);`,
+                "ignore pre-open queued scroll",
+              ],
+            ],
+            "CustomSelect",
+          );
+        }
         if (file.endsWith("/tempera/TemperaSettingsPanel.tsx")) {
           return patchCode(
             code,
             [
               [
-                /(<SliderRow[\s\S]*?key=\{control\.key\})/,
+                /(\{DEPTH_CONTROLS\.map\(control\s*=>\s*\(\s*<SliderRow[\s\S]*?key=\{control\.key\})/,
                 '$1\n                        disabled\n                        note="此效果依赖尚未接入的智能拍点分析"',
                 "disable depth sliders",
               ],
@@ -116,7 +152,6 @@ export default defineConfig({
               ],
             ],
             "TemperaSettingsPanel",
-            true,
           );
         }
         if (file.endsWith("/partita/PartitaChunk.tsx")) {
@@ -144,7 +179,6 @@ export default defineConfig({
               ],
             ],
             "PartitaChunk",
-            true,
           );
         }
         if (file.endsWith("/visualizer/GlowWord.tsx")) {
@@ -172,7 +206,6 @@ export default defineConfig({
               ],
             ],
             "GlowWord",
-            true,
           );
         }
       },
