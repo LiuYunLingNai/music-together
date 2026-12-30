@@ -112,6 +112,7 @@ import io.github.yueby.musictogether.network.toUser
 import io.github.yueby.musictogether.network.toVoteState
 import io.github.yueby.musictogether.network.toJson
 import io.github.yueby.musictogether.notifications.ChatNotificationManager
+import io.github.yueby.musictogether.notifications.LyricSurfaceCoordinator
 import io.github.yueby.musictogether.offline.OfflineLibrary
 import io.github.yueby.musictogether.notifications.MusicDownloadNotificationManager
 import io.github.yueby.musictogether.player.ClockSync
@@ -184,6 +185,8 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private val appPreferences = AppPreferences(application)
+    private val _searchHistory = MutableStateFlow(appPreferences.searchHistory())
+    val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
     private val playbackSyncSettings = appPreferences.loadPlaybackSyncSettings()
     private val initialServerUrls = appPreferences.initialServerUrls(DEFAULT_SERVER_URL)
     private val okHttp = OkHttpClient.Builder()
@@ -310,6 +313,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         setError = ::setError,
     )
     val playerState: StateFlow<PlayerUiState> = nativePlayer.state
+    private val lyricSurfaces = LyricSurfaceCoordinator(application, _state, playerState, viewModelScope)
     private val catalog = CatalogCoordinator(api, viewModelScope) { activeServer }
     val catalogState: StateFlow<CatalogState> = catalog.state
     private val userPlaylists = UserPlaylistCoordinator(
@@ -1316,6 +1320,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
     fun search(keyword: String, source: String) {
         if (keyword.isBlank()) return
         val query = normalizeSearchKeyword(keyword, source)
+        recordSearchHistory(query)
         searchJob?.cancel()
         _state.value = _state.value.copy(
             searchLoading = true,
@@ -1348,6 +1353,25 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             unifiedSearchGroups = emptyList(),
             searchFailedSources = emptyList(),
         )
+    }
+
+    private fun recordSearchHistory(query: String) {
+        val cleaned = query.trim()
+        if (cleaned.isEmpty()) return
+        val next = (listOf(cleaned) + _searchHistory.value.filterNot { it.equals(cleaned, ignoreCase = true) }).take(12)
+        _searchHistory.value = next
+        appPreferences.saveSearchHistory(next)
+    }
+
+    fun removeSearchHistory(query: String) {
+        val next = _searchHistory.value.filterNot { it.equals(query, ignoreCase = true) }
+        _searchHistory.value = next
+        appPreferences.saveSearchHistory(next)
+    }
+
+    fun clearSearchHistory() {
+        _searchHistory.value = emptyList()
+        appPreferences.saveSearchHistory(emptyList())
     }
 
     fun retrySearchPage() {
@@ -3865,6 +3889,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             var bestLines = emptyList<io.github.yueby.musictogether.model.LyricLine>()
             var bestSource = ""
             var platformRaw: JSONObject? = null
+            var platformLines = emptyList<io.github.yueby.musictogether.model.LyricLine>()
             var ttmlLines = emptyList<io.github.yueby.musictogether.model.LyricLine>()
             fun commit(lines: List<io.github.yueby.musictogether.model.LyricLine>, source: String) {
                 if (!isActive || activeServer?.displayUrl != server.displayUrl || _state.value.room?.currentTrack?.id != track.id || lines.isEmpty()) return
@@ -3897,6 +3922,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                         if (raw != null) {
                             platformRaw = raw
                             val parsed = withContext(Dispatchers.Default) { LyricsParser.parseServerResponse(raw) }
+                            platformLines = parsed.first
                             publish(parsed.first, parsed.second)
                         }
                     } catch (error: Exception) {
@@ -3907,6 +3933,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                 platform.join()
             }
             val supplementCandidates = mutableListOf<JSONObject>()
+            val supplementLinesList = mutableListOf<List<io.github.yueby.musictogether.model.LyricLine>>()
             if (track.lyricId?.isNotBlank() == true && track.artist.isNotEmpty() && track.duration > 0 && needsLyricSupplement(bestLines, platformRaw?.optString("lyric").orEmpty())) {
                 try {
                     val supplement = api.lyricSupplement(server, track)
@@ -3918,6 +3945,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
                     }
                     supplementCandidates.forEach { raw ->
                         val parsed = withContext(Dispatchers.Default) { LyricsParser.parseServerResponse(raw) }
+                        supplementLinesList += parsed.first
                         publish(parsed.first, "supplement:${raw.optString("source")}:${parsed.second}")
                     }
                 } catch (error: Exception) {
@@ -3926,7 +3954,23 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
             }
             if (bestLines.isNotEmpty()) {
                 val auxiliarySources = listOfNotNull(platformRaw) + supplementCandidates
-                val enriched = withContext(Dispatchers.Default) { enrichLyricLines(bestLines, auxiliarySources, ttmlLines) }
+                val enriched = withContext(Dispatchers.Default) {
+                    var merged = enrichLyricLines(bestLines, auxiliarySources, ttmlLines)
+                    if (merged.any { it.words.size <= 1 }) {
+                        val donors = buildList {
+                            if (ttmlLines.isNotEmpty() && ttmlLines !== bestLines) add(ttmlLines)
+                            if (platformLines.isNotEmpty() && platformLines !== bestLines) add(platformLines)
+                            supplementLinesList.forEach { if (it.isNotEmpty() && it !== bestLines) add(it) }
+                        }
+                        for (donor in donors) {
+                            if (merged.none { it.words.size <= 1 }) break
+                            if (donor.any { it.words.size > 1 }) {
+                                merged = io.github.yueby.musictogether.lyrics.LyricOverlayMerger.overlay(merged, donor)
+                            }
+                        }
+                    }
+                    merged
+                }
                 commit(enriched, bestSource)
             }
             if (isActive && bestLines.isEmpty() && activeServer?.displayUrl == server.displayUrl && _state.value.room?.currentTrack?.id == track.id) {
@@ -4168,6 +4212,7 @@ class MusicTogetherViewModel(application: Application) : AndroidViewModel(applic
         socket.disconnect()
         socketServerUrl = null
         discovery.disconnectAll()
+        lyricSurfaces.release()
         nativePlayer.release()
         okHttp.dispatcher.executorService.shutdown()
         super.onCleared()

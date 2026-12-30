@@ -188,6 +188,7 @@ internal fun amllContinuousWordMaskProgresses(
     heightsPx: List<Float>,
     positionMs: Float,
     horizontalPaddingsPx: List<Float> = List(words.size) { 0f },
+    fadeWidthRatio: Float = 0.5f,
 ): List<Float> {
     if (
         words.isEmpty() ||
@@ -212,8 +213,9 @@ internal fun amllContinuousWordMaskProgresses(
         wordProgresses.first() * 1.5f + wordProgresses.last() * 0.5f
 
     var widthBeforeWord = 0f
+    val clampedFadeRatio = fadeWidthRatio.coerceIn(0f, 1f)
     return List(words.size) { targetIndex ->
-        val fadeWidthPx = heightsPx[targetIndex] * 0.5f
+        val fadeWidthPx = heightsPx[targetIndex] * clampedFadeRatio
         val horizontalPaddingPx = horizontalPaddingsPx[targetIndex]
         val travelledPx =
             timedWidthTravelPx + fadeWidthPx * edgeFadeTravel

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,8 @@ internal fun AmllLineGroup(
     active: Boolean,
     readingMode: Boolean,
     hidden: Boolean = false,
+    lineDistance: Int = 0,
+    seekGeneration: Int = 0,
     blurRadius: Float = 0f,
     motionDelayMs: () -> Long = { 0L },
     wordAnimationEnabled: Boolean,
@@ -61,10 +64,16 @@ internal fun AmllLineGroup(
     val line = group.main
     // Read only while drawing: the word effects follow the clock without recomposing the line each frame.
     val activeNow by rememberUpdatedState(active)
-    val position = remember(line, positionMs) {
+    // Reset retained mid-line timestamps on seek and for upcoming lines so non-active lines never keep stuck word highlight/lift.
+    val position = remember(line, positionMs, seekGeneration) {
         val retained = floatArrayOf(line.startTimeMs.toFloat())
         val read: () -> Float = {
-            if (activeNow) positionMs.value.also { retained[0] = it } else retained[0]
+            val now = positionMs.value
+            when {
+                activeNow -> now.also { retained[0] = it }
+                now < line.startTimeMs -> line.startTimeMs.toFloat().also { retained[0] = it }
+                else -> retained[0]
+            }
         }
         read
     }
@@ -89,10 +98,11 @@ internal fun AmllLineGroup(
         ),
         label = "amllEffectRelease",
     )
+    val targetInactiveScale = (AmllInactiveScale - (lineDistance - 1).coerceAtLeast(0) * 0.012f).coerceAtLeast(0.935f)
     val scale by animateFloatAsState(
         targetValue = when {
             !displaySettings.lyricScaleEffect || readingMode || motionActive -> 1f
-            else -> AmllInactiveScale
+            else -> targetInactiveScale
         },
         animationSpec = if (displaySettings.lyricSpringAnimation) {
             spring(
@@ -144,8 +154,11 @@ internal fun AmllLineGroup(
         },
         label = "amllBackgroundLineScale",
     )
+    val distanceAlphaFactor = if (active || readingMode) 1f else {
+        (1f - (lineDistance - 1).coerceAtLeast(0) * 0.10f).coerceAtLeast(0.62f)
+    }
     val groupAlpha by animateFloatAsState(
-        targetValue = if (hidden) 0f else amllGroupTargetAlpha(active),
+        targetValue = if (hidden) 0f else amllGroupTargetAlpha(active) * distanceAlphaFactor,
         animationSpec = tween(durationMillis = 400, easing = AmllCssEase),
         label = "amllGroupAlpha",
     )
@@ -153,17 +166,26 @@ internal fun AmllLineGroup(
             start = if (line.isDuet) typography.duetInset else 0.dp,
             end = if (line.isDuet) 0.dp else typography.duetInset,
         )
+    val rowInteraction = remember { MutableInteractionSource() }
+    val rowPressed by rowInteraction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (onClick != null && rowPressed) 0.985f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "amllLinePressScale",
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                alpha = groupAlpha
+                alpha = groupAlpha * if (onClick != null && rowPressed) 0.86f else 1f
+                scaleX = pressScale
+                scaleY = pressScale
             }
             .then(if (blur > 0.01f) Modifier.blur(radius = blur.dp) else Modifier)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = rowInteraction,
                         indication = null,
                         onClick = onClick,
                     )

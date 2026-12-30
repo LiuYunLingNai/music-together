@@ -34,6 +34,14 @@ object AudioSpectrum {
     private const val MinDb = -100f
     private const val MaxDb = -30f
     private val Empty = FloatArray(0)
+    private val EmptyBands = FloatArray(5)
+    private val BandRanges = arrayOf(
+        20.0 to 160.0,
+        160.0 to 400.0,
+        400.0 to 1_200.0,
+        1_200.0 to 3_500.0,
+        3_500.0 to 12_000.0,
+    )
 
     private val users = AtomicInteger(0)
     private val enabled: Boolean get() = users.get() > 0
@@ -45,12 +53,18 @@ object AudioSpectrum {
     fun release() {
         if (users.updateAndGet { (it - 1).coerceAtLeast(0) } == 0) {
             latest = Empty
+            bands = EmptyBands
             lowFreqLevel = 0f
         }
     }
 
     @Volatile
     var latest: FloatArray = Empty
+        private set
+
+    /** Perceptual 5-band levels (0..255): bass, lowMid, mid, vocal, treble (20 Hz..12 kHz) for Folia stages. */
+    @Volatile
+    var bands: FloatArray = EmptyBands
         private set
 
     /** AMLL low-frequency level: mean of the first two bins from 80 Hz, `0.5 * log10(pcm / 255 + 1)`. */
@@ -70,6 +84,10 @@ object AudioSpectrum {
         private val im = FloatArray(FftSize)
         private val smoothed = FloatArray(FftSize / 2)
         private val window = FloatArray(FftSize) { (0.5 - 0.5 * cos(2.0 * PI * it / (FftSize - 1))).toFloat() }
+        // Triple-buffered output slots avoid allocating FloatArrays every 16 ms without tearing active readers.
+        private var outBuffers = Array(3) { FloatArray(0) }
+        private val bandBuffers = Array(3) { FloatArray(BandRanges.size) }
+        private var bufferSlot = 0
 
         override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
             sampleRate = sampleRateHz.coerceAtLeast(1)
@@ -114,8 +132,10 @@ object AudioSpectrum {
             val binHz = sampleRate.toDouble() / FftSize
             val from = floor(MinHz / binHz).toInt().coerceAtLeast(1)
             val to = ceil(MaxHz / binHz).toInt().coerceAtMost(FftSize / 2)
-            if (to <= from) return
-            val out = FloatArray(to - from)
+            val len = to - from
+            if (len <= 0) return
+            bufferSlot = (bufferSlot + 1) % 3
+            val out = outBuffers[bufferSlot].let { if (it.size == len) it else FloatArray(len).also { buf -> outBuffers[bufferSlot] = buf } }
             for (bin in from until to) {
                 val magnitude = sqrt(re[bin] * re[bin] + im[bin] * im[bin]) / FftSize
                 smoothed[bin] = Smoothing * smoothed[bin] + (1f - Smoothing) * magnitude
@@ -123,6 +143,22 @@ object AudioSpectrum {
                 out[bin - from] = (255f * (db - MinDb) / (MaxDb - MinDb)).coerceIn(0f, 255f)
             }
             latest = out
+            val nextBands = bandBuffers[bufferSlot]
+            for (b in BandRanges.indices) {
+                val lo = floor(BandRanges[b].first / binHz).toInt().coerceIn(1, FftSize / 2 - 1)
+                val hi = ceil(BandRanges[b].second / binHz).toInt().coerceIn(lo + 1, FftSize / 2)
+                var sum = 0f
+                for (bin in lo until hi) {
+                    val mag = sqrt(re[bin] * re[bin] + im[bin] * im[bin]) / FftSize
+                    val s = if (bin in from until to) smoothed[bin] else {
+                        (Smoothing * smoothed[bin] + (1f - Smoothing) * mag).also { smoothed[bin] = it }
+                    }
+                    val db = 20f * log10(s.coerceAtLeast(1e-9f))
+                    sum += (255f * (db - MinDb) / (MaxDb - MinDb)).coerceIn(0f, 255f)
+                }
+                nextBands[b] = sum / (hi - lo)
+            }
+            bands = nextBands
             var low = 0f
             for (bin in from until from + 2) {
                 low += 0.5f * log10(smoothed[bin.coerceAtMost(FftSize / 2 - 1)] * 32768f / 255f + 1f)

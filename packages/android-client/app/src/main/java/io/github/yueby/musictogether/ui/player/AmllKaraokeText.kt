@@ -212,6 +212,7 @@ internal fun AmllWordLine(
     }
     // Evaluated while drawing and shared by the words of the line for the frame it was asked in.
     val maskCache = remember(maskWords) { AmllMaskProgressCache() }
+    val wordFadeWidth = LocalPlayerDisplaySettings.current.lyricWordFadeWidth
     val continuousMaskProgress: (Int) -> Float? = { index ->
         maskGeometry?.let { geometry ->
             val at = positionMs()
@@ -222,6 +223,7 @@ internal fun AmllWordLine(
                     heightsPx = geometry.heightsPx,
                     positionMs = at,
                     horizontalPaddingsPx = geometry.horizontalPaddingsPx,
+                    fadeWidthRatio = wordFadeWidth,
                 )
                 maskCache.at = at
                 maskCache.geometry = geometry

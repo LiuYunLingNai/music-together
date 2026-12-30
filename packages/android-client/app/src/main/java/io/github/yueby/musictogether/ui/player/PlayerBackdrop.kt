@@ -77,7 +77,7 @@ internal fun PlayerBackdrop(
         MeshBackdrop(
             coverUrl = coverUrl?.takeIf(String::isNotBlank),
             videoUrl = videoUrl,
-            animate = motionEnabled && motionAllowed,
+            animate = playing && motionEnabled && motionAllowed,
             flowSpeed = displaySettings.backgroundMotionStrength,
             fps = displaySettings.backgroundFps,
             modifier = modifier,

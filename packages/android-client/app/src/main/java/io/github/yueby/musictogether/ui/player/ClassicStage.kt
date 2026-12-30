@@ -381,6 +381,8 @@ internal fun ClassicPortraitStage(
                         // AMLL lets the lyric area span the side columns, which puts the text on the cover edge.
                         coverSize = if (wide) 96.dp else 72.dp,
                         // A hidden list is moved out of reach so it cannot take touches meant for the cover view.
+                        // AMLL expands the lyric box by bleed on each side; matching inner padding keeps text flush with the cover edge.
+                        lyricsHorizontalPadding = 20.dp,
                         lyricsModifier = Modifier
                             .layout { measurable, constraints ->
                                 val bleed = 20.dp.roundToPx()
@@ -488,6 +490,7 @@ private fun StageLyricsView(
     player: PlayerUiState,
     slots: StageSlots,
     onSeek: (Double) -> Unit,
+    lyricsHorizontalPadding: Dp? = null,
 ) {
     MobileLyricsHero(
         track = track,
@@ -498,6 +501,7 @@ private fun StageLyricsView(
         titleModifier = titleModifier,
         coverSize = coverSize,
         lyricsModifier = lyricsModifier,
+        lyricsHorizontalPadding = lyricsHorizontalPadding,
         coverSlot = Modifier.onGloballyPositioned {
             slots.small = it
             slots.refresh()
@@ -600,7 +604,7 @@ internal fun ClassicLandscapeStage(
                     },
                 )
                 Box(Modifier.width(spec.lyricsWidth).fillMaxHeight()) {
-                    Box(Modifier.fillMaxSize().onGloballyPositioned { lyricBounds = it.boundsInRoot() }.lyricFadeMask()) {
+                    Box(Modifier.fillMaxSize().onGloballyPositioned { lyricBounds = it.boundsInRoot() }) {
                         val bounds = lyricBounds
                         val center = coverCenterY
                         LyricsPanel(

@@ -12,7 +12,19 @@ internal fun chunkAmllWords(line: LyricLine): List<AmllWordChunk> {
 
     line.words.forEach { source ->
         if (source.ruby.isNotEmpty()) {
-            atoms += source
+            // Split surrounding whitespace out like AMLL `lyric-split-words.ts` so wrapped lines can drop edge spaces.
+            val trimmed = source.text.trim()
+            val leading = source.text.takeWhile(Char::isWhitespace)
+            val trailing = source.text.takeLastWhile(Char::isWhitespace)
+            if (leading.isNotEmpty()) {
+                atoms += source.copy(text = leading, endTimeMs = source.startTimeMs, romanText = "", ruby = emptyList())
+            }
+            if (trimmed.isNotEmpty()) {
+                atoms += if (trimmed == source.text) source else source.copy(text = trimmed)
+            }
+            if (trailing.isNotEmpty() && trimmed.isNotEmpty()) {
+                atoms += source.copy(text = trailing, startTimeMs = source.endTimeMs, romanText = "", ruby = emptyList())
+            }
             return@forEach
         }
         val parts = partRegex.findAll(source.text).map { it.value }.toList()
@@ -106,12 +118,18 @@ internal fun isAmllCjk(value: String): Boolean {
     val content = value.filterNot(Char::isWhitespace)
     if (content.isEmpty()) return false
     return content.codePoints().toArray().all { codePoint ->
+        // Matches upstream AMLL #654: exclude Korean syllables (U+AC00..U+D7AF) and non-CJK scripts
+        // like Devanagari so word shaping/ligatures stay intact.
         Character.UnicodeScript.of(codePoint) in setOf(
             Character.UnicodeScript.HAN,
             Character.UnicodeScript.HIRAGANA,
             Character.UnicodeScript.KATAKANA,
-            Character.UnicodeScript.HANGUL,
-        )
+        ) || codePoint in 0x1100..0x11FF ||
+            codePoint in 0x2000..0x2BFF ||
+            codePoint in 0x2E00..0x33FF ||
+            codePoint in 0xF900..0xFAFF ||
+            codePoint in 0xFE30..0xFE4F ||
+            codePoint in 0xFF00..0xFFEF
     }
 }
 
@@ -130,19 +148,27 @@ internal fun calculateAmllBalancedBreaks(
 
     val fullText = children.joinToString("") { it.text }
     val cjkBoundaries = mutableSetOf<Int>()
+    val singleCharCjkBoundaries = mutableSetOf<Int>()
     val wordIterator = BreakIterator.getWordInstance(Locale.ROOT)
     wordIterator.setText(fullText)
+    var prevIsSingleCjkWord = false
     var segmentStart = wordIterator.first()
     var segmentEnd = wordIterator.next()
     while (segmentEnd != BreakIterator.DONE) {
         val segment = fullText.substring(segmentStart, segmentEnd)
         val isWordLike = segment.codePoints().anyMatch(Character::isLetterOrDigit)
-        if (segmentStart > 0 && isWordLike && segment.codePoints().anyMatch { codePoint ->
-                isAmllCjk(String(Character.toChars(codePoint)))
-            }
-        ) {
-            cjkBoundaries += segmentStart
+        val isCjkWord = isWordLike && segment.codePoints().anyMatch { codePoint ->
+            isAmllCjk(String(Character.toChars(codePoint)))
         }
+        val segmentLen = segment.codePointCount(0, segment.length)
+        val isSingleCjkWord = isCjkWord && segmentLen == 1
+        if (segmentStart > 0 && isCjkWord) {
+            cjkBoundaries += segmentStart
+            if (prevIsSingleCjkWord || isSingleCjkWord) {
+                singleCharCjkBoundaries += segmentStart
+            }
+        }
+        prevIsSingleCjkWord = isSingleCjkWord
         segmentStart = segmentEnd
         segmentEnd = wordIterator.next()
     }
@@ -159,8 +185,9 @@ internal fun calculateAmllBalancedBreaks(
     val nextBreaks = IntArray(count + 1) { -1 }
     costs[count] = 0.0
     val cjkPenalty = (containerWidth * 0.15).let { it * it }
+    val singleCharCjkPenalty = (containerWidth * 0.35).let { it * it }
     val normalPenalty = (containerWidth * 0.5).let { it * it }
-    val punctuation = Regex("""[,.;:!?，。；：！？、）】》」』’”)\[\]}>~…]$""")
+    val punctuation = Regex("""[,;:!?，。；：！？、）】》」』’”)\[\]}>~…]$""")
 
     for (start in count - 1 downTo 0) {
         for (end in start + 1..count) {
@@ -178,13 +205,20 @@ internal fun calculateAmllBalancedBreaks(
                 0.0
             } else {
                 val previous = children[end - 1]
+                val nextIsSpace = children[end].isSpace
+                val followsPunctuationSpace =
+                    previous.isSpace && end >= 2 && punctuation.containsMatchIn(children[end - 2].text)
                 when {
-                    punctuation.containsMatchIn(previous.text) ->
+                    // Never reward breaking right before whitespace; break after it so line 2 doesn't start with a space.
+                    nextIsSpace -> normalPenalty
+
+                    followsPunctuationSpace || punctuation.containsMatchIn(previous.text) ->
                         -(containerWidth * 0.6).let { it * it }
 
                     previous.isSpace ->
                         -(containerWidth * 0.4).let { it * it }
 
+                    charOffsets[end] in singleCharCjkBoundaries -> singleCharCjkPenalty
                     charOffsets[end] in cjkBoundaries -> cjkPenalty
                     else -> normalPenalty
                 }

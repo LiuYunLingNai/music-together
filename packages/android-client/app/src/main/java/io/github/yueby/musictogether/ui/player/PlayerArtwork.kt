@@ -56,7 +56,7 @@ internal fun PlayerArtwork(
     var loaded by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     val incoming = src?.takeIf { it != base && it != failed }
-    val visibleBase = base.takeIf { src != null && failed != src }
+    val visibleBase = base.takeIf { src != null }
     val fade = remember(incoming) { Animatable(0f) }
     val handoff = LocalPlayerDisplaySettings.current.songHandoff
     val placeholderBg = if (onDarkSurface) Color.White.copy(alpha = 0.10f) else MiuixTheme.colorScheme.surfaceContainerHigh

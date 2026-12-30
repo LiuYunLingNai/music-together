@@ -100,6 +100,7 @@ internal fun PlayerProgressSlider(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    bufferedFraction: Float = 0f,
     breath: TransitionBreath? = null,
     gestureKey: Any? = null,
     onValueChangeCancelled: () -> Unit = {},
@@ -214,6 +215,8 @@ internal fun PlayerProgressSlider(
                 }
             },
     ) {
+        val railPath = remember { Path() }
+        val buffered = bufferedFraction.coerceIn(0f, 1f)
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -227,12 +230,14 @@ internal fun PlayerProgressSlider(
                 (SliderMaxHeight - 2f * inset.value).coerceAtLeast(1f) * scale * density * (1f + 0.3f * phase)
             val top = (size.height - barHeight) / 2f
             val fraction = ((if (seeking) value else local.floatValue) / range).coerceIn(0f, 1f)
-            val rail = Path().apply {
-                addRoundRect(RoundRect(0f, top, size.width, top + barHeight, CornerRadius(barHeight / 2f)))
-            }
-            clipPath(rail) {
+            railPath.reset()
+            railPath.addRoundRect(RoundRect(0f, top, size.width, top + barHeight, CornerRadius(barHeight / 2f)))
+            clipPath(railPath) {
                 drawRect(Color.White.copy(alpha = 0.15f), Offset(0f, top), Size(size.width, barHeight))
-                drawRect(Color.White.copy(alpha = 0.40f + 0.15f * phase), Offset(0f, top), Size(size.width * fraction, barHeight))
+                if (buffered > fraction) {
+                    drawRect(Color.White.copy(alpha = 0.22f), Offset(0f, top), Size(size.width * buffered, barHeight))
+                }
+                drawRect(Color.White.copy(alpha = 0.42f + 0.15f * phase), Offset(0f, top), Size(size.width * fraction, barHeight))
             }
         }
     }

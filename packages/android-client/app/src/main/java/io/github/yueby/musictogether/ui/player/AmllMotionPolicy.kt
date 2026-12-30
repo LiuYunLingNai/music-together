@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -52,17 +53,20 @@ internal fun rememberAmllMotionPolicy(): AmllMotionPolicy {
     var powerSaveMode by remember(powerManager) {
         mutableStateOf(powerManager.isPowerSaveMode)
     }
-    DisposableEffect(context, powerManager) {
+    val appContext = context.applicationContext
+    DisposableEffect(appContext, powerManager) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 powerSaveMode = powerManager.isPowerSaveMode
             }
         }
-        context.registerReceiver(
+        ContextCompat.registerReceiver(
+            appContext,
             receiver,
             IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        onDispose { context.unregisterReceiver(receiver) }
+        onDispose { appContext.unregisterReceiver(receiver) }
     }
     return amllMotionPolicy(
         animatorsEnabled = ValueAnimator.areAnimatorsEnabled(),

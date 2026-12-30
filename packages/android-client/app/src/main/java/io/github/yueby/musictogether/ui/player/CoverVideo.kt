@@ -140,11 +140,8 @@ internal fun CoverVideo(url: String, modifier: Modifier = Modifier, active: Bool
                 }
                 val prepareIn = duration - playing.currentPosition - seam - 1_200L
                 if (prepareIn > 0) delay(prepareIn)
-                if (standby == null) {
-                    second = CoverLayer(context, url)
-                    return@LaunchedEffect
-                }
-                val incoming = standby.player
+                val spare = standby ?: CoverLayer(context, url).also { second = it }
+                val incoming = spare.player
                 if (incoming.playbackState == Player.STATE_IDLE) incoming.prepare()
                 while (isActive && playing.playbackState != Player.STATE_ENDED) {
                     val wait = duration - playing.currentPosition - seam
@@ -154,8 +151,8 @@ internal fun CoverVideo(url: String, modifier: Modifier = Modifier, active: Bool
                 incoming.play()
                 // Never fade to an empty TextureView, even if the spare decoder stalls.
                 val completed = withTimeoutOrNull(seam + 1_500L) {
-                    while (!standby.ready && !standby.failed) withFrameNanos { }
-                    while (!standby.failed) {
+                    while (!spare.ready && !spare.failed) withFrameNanos { }
+                    while (!spare.failed) {
                         val fraction = (incoming.currentPosition.toFloat() / seam).coerceIn(0f, 1f)
                         mix = if (primary === first) fraction else 1f - fraction
                         if (fraction >= 1f) return@withTimeoutOrNull true
@@ -172,7 +169,7 @@ internal fun CoverVideo(url: String, modifier: Modifier = Modifier, active: Bool
                 primary.ready = false
                 playing.stop()
                 playing.seekTo(0)
-                current = standby
+                current = spare
             } finally {
                 playing.pause()
                 standby?.player?.pause()

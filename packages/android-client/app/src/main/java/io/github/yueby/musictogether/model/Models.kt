@@ -114,6 +114,10 @@ data class PlayerDisplaySettings(
     val lyricWordFadeWidth: Float = 0.5f,
     val lyricHidePassedLines: Boolean = false,
     val lyricSwapTransRoman: Boolean = false,
+    val liveLyricNotification: Boolean = false,
+    val floatingLyricEnabled: Boolean = false,
+    val floatingLyricStatusBarMode: Boolean = true,
+    val floatingLyricLocked: Boolean = false,
 )
 
 fun PlayerDisplaySettings.normalized(): PlayerDisplaySettings = copy(

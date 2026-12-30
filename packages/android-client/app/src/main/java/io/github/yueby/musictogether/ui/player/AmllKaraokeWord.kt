@@ -27,13 +27,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import io.github.yueby.musictogether.lyrics.AmllEmphasisProfile
 import io.github.yueby.musictogether.lyrics.amllEmphasisProfile
-import io.github.yueby.musictogether.lyrics.amllMaskAlphaAt
 import io.github.yueby.musictogether.lyrics.amllMaskBoundaries
 import io.github.yueby.musictogether.lyrics.amllWordProgress
 import io.github.yueby.musictogether.model.LyricWord
 import io.github.yueby.musictogether.ui.designsystem.LocalPlayerDisplaySettings
 
 private val AmllWordFloatEasing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
+private val AmllMaskFadeColors = listOf(Color.Black, Color.Transparent)
 
 @Composable
 internal fun AmllKaraokeWord(
@@ -70,11 +70,14 @@ internal fun AmllKaraokeWord(
     Layout(
         modifier = modifier
             .graphicsLayer {
-                val wordFloat = AmllWordFloatEasing.transform(
-                    ((positionMs() - word.startTimeMs) / wordFloatDuration).coerceIn(0f, 1f),
-                )
-                translationY =
+                translationY = if (emphasize) {
+                    0f
+                } else {
+                    val wordFloat = AmllWordFloatEasing.transform(
+                        ((positionMs() - word.startTimeMs) / wordFloatDuration).coerceIn(0f, 1f),
+                    )
                     -wordFloat * wordFloatAmount * fontSizePx * effectReleaseProgress()
+                }
             }
             .onSizeChanged { size ->
                 onMainTextSizeChanged(size, effectHeadroomPx)
@@ -143,42 +146,27 @@ internal fun AmllKaraokeWord(
                                         height = canvasHeight,
                                         fadeFactor = fadeFactor,
                                     )
-                                    val stops = buildList {
-                                        add(
-                                            0f to Color.Black.copy(
-                                                alpha = amllMaskAlphaAt(
-                                                    progress = highlightProgress,
-                                                    xFraction = 0f,
-                                                    width = canvasWidth,
-                                                    height = canvasHeight,
-                                                    fadeFactor = fadeFactor,
-                                                ),
-                                            ),
-                                        )
-                                        if (boundaries.brightEndFraction in 0f..1f) {
-                                            add(boundaries.brightEndFraction to Color.Black)
+                                    val startX = boundaries.brightEndFraction * canvasWidth
+                                    val endX = boundaries.fadeEndFraction * canvasWidth
+                                    if (endX <= startX) {
+                                        val solidWidth = endX.coerceIn(0f, canvasWidth)
+                                        if (solidWidth > 0f) {
+                                            drawRect(
+                                                color = Color.Black,
+                                                size = size.copy(width = solidWidth),
+                                                blendMode = BlendMode.DstIn,
+                                            )
                                         }
-                                        if (boundaries.fadeEndFraction in 0f..1f) {
-                                            add(boundaries.fadeEndFraction to Color.Transparent)
-                                        }
-                                        add(
-                                            1f to Color.Black.copy(
-                                                alpha = amllMaskAlphaAt(
-                                                    progress = highlightProgress,
-                                                    xFraction = 1f,
-                                                    width = canvasWidth,
-                                                    height = canvasHeight,
-                                                    fadeFactor = fadeFactor,
-                                                ),
+                                    } else {
+                                        drawRect(
+                                            brush = Brush.horizontalGradient(
+                                                colors = AmllMaskFadeColors,
+                                                startX = startX,
+                                                endX = endX,
                                             ),
+                                            blendMode = BlendMode.DstIn,
                                         )
                                     }
-                                    drawRect(
-                                        brush = Brush.horizontalGradient(
-                                            *stops.toTypedArray(),
-                                        ),
-                                        blendMode = BlendMode.DstIn,
-                                    )
                                 }
                             }
                         }

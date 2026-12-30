@@ -364,6 +364,57 @@ class AmllLyricsEngineTest {
         assertEquals(listOf(rubyWord), chunks.single().words)
     }
 
+    @Test
+    fun breaksAfterTrailingSpaceFollowingPunctuationInsteadOfStartingNextLineWithSpace() {
+        val english = listOf(
+            AmllMeasuredChunk(35.0, "Hello,", false),
+            AmllMeasuredChunk(8.0, " ", true),
+            AmllMeasuredChunk(35.0, "world,", false),
+            AmllMeasuredChunk(8.0, " ", true),
+            AmllMeasuredChunk(40.0, "again", false),
+        )
+        assertEquals(listOf(2), calculateAmllBalancedBreaks(english, containerWidth = 90.0))
+
+        val cjkWithSpace = listOf(
+            AmllMeasuredChunk(20.0, "你", false),
+            AmllMeasuredChunk(20.0, "好", false),
+            AmllMeasuredChunk(16.0, "，", false),
+            AmllMeasuredChunk(8.0, " ", true),
+            AmllMeasuredChunk(20.0, "世", false),
+            AmllMeasuredChunk(20.0, "界", false),
+        )
+        assertEquals(listOf(4), calculateAmllBalancedBreaks(cjkWithSpace, containerWidth = 72.0))
+    }
+
+    @Test
+    fun splitsSurroundingWhitespaceOutOfRubyWords() {
+        val rubyWord = LyricWord(
+            text = " 空 ",
+            startTimeMs = 1_000,
+            endTimeMs = 2_000,
+            ruby = listOf(LyricRuby("そら", 1_000, 2_000)),
+        )
+        val chunks = chunkAmllWords(line(listOf(rubyWord), start = 1_000, end = 2_000))
+        assertEquals(listOf(" ", "空", " "), chunks.map { it.text })
+    }
+
+    @Test
+    fun introInterludeStartsWithoutEnterHold() {
+        val intro = AmllInterlude(anchorGroupIndex = -1, startTimeMs = 0L, endTimeMs = 6_000L, isNextDuet = false)
+        val visual = io.github.yueby.musictogether.ui.player.amllInterludeVisualState(intro, positionMs = 120f)
+        assertTrue(visual.scale > 0f)
+        assertTrue(visual.dotAlphas.any { it > 0f })
+    }
+
+    @Test
+    fun isAmllCjkExcludesKoreanSyllablesAndIndicScripts() {
+        assertTrue(isAmllCjk("你好"))
+        assertTrue(isAmllCjk("そら"))
+        assertTrue(isAmllCjk("カタカナ"))
+        org.junit.Assert.assertFalse(isAmllCjk("안녕"))
+        org.junit.Assert.assertFalse(isAmllCjk("नमस्ते"))
+    }
+
     private fun word(
         text: String,
         start: Long,

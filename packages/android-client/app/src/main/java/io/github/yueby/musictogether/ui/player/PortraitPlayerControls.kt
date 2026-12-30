@@ -250,6 +250,7 @@ internal fun MobileProgressSection(
                     track?.id?.let { controls.seek(seekPosition, it) }
                 },
                 modifier = if (timeAbove) Modifier.fillMaxWidth().progressCenterLine() else Modifier.fillMaxWidth(),
+                bufferedFraction = (player.bufferedPercent / 100f).coerceIn(0f, 1f),
                 breath = breath,
                 gestureKey = track?.id,
                 onValueChangeCancelled = {
@@ -460,12 +461,32 @@ internal fun MobileTransportSection(
             }
         }
         if (landscapeDetails == null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { mode() }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { previous() }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { play() }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { next() }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { queue() }
+            // Pull outer glyphs visually flush with the progress bar edges while keeping full touch targets.
+            val edgeTrim = ((otherTouch - (22f * scale).dp) / 2).coerceAtLeast(0.dp)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.layout { measurable, constraints ->
+                        val p = measurable.measure(constraints)
+                        val trim = edgeTrim.roundToPx().coerceAtMost(p.width / 2)
+                        layout(p.width - trim, p.height) { p.place(-trim, 0) }
+                    },
+                    contentAlignment = Alignment.Center,
+                ) { mode() }
+                previous()
+                play()
+                next()
+                Box(
+                    Modifier.layout { measurable, constraints ->
+                        val p = measurable.measure(constraints)
+                        val trim = edgeTrim.roundToPx().coerceAtMost(p.width / 2)
+                        layout(p.width - trim, p.height) { p.place(0, 0) }
+                    },
+                    contentAlignment = Alignment.Center,
+                ) { queue() }
             }
         } else {
             LandscapeControlRow(

@@ -111,7 +111,21 @@ internal fun AmllBalancedWordLayout(
             if (index in breaks) {
                 lines += AmllFlowLine()
             }
+            // Collapse whitespace at wrapped line starts like browser `<br>` rendering.
+            if (lines.size > 1 && lines.last().itemIndices.isEmpty() && chunks[index].text.isBlank()) {
+                return@forEach
+            }
             append(index)
+        }
+        // Trim trailing spaces on lines before a break so right-aligned duet lines stay flush.
+        if (lines.size > 1) {
+            for (lineIndex in 0 until lines.lastIndex) {
+                val line = lines[lineIndex]
+                while (line.itemIndices.isNotEmpty() && chunks[line.itemIndices.last()].text.isBlank()) {
+                    val removed = line.itemIndices.removeAt(line.itemIndices.lastIndex)
+                    line.width = (line.width - placeables[removed].width).coerceAtLeast(0)
+                }
+            }
         }
 
         val contentHeight = lines.sumOf { it.height } +

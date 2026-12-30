@@ -157,12 +157,16 @@ internal fun AmllAnimatedCharacter(
     val glyphEffectHeadroomPx = with(density) { glyphEffectHeadroom.roundToPx() }
     val centerOffset = glyphCount / 2f - glyphIndex
     // The glow is a text shadow, which only composition can change: step it like the 32 AMLL keyframes.
+    // Skip derivedStateOf entirely on the dark layer and when glow is disabled.
     val glowOn = drawGlow && expensiveEffectsEnabled && emphasize
-    val glowStep by remember(glowOn, entryTimeMs, durationMs, positionMs) {
-        derivedStateOf { if (glowOn) (emphasisAt(positionMs()) * 32f).roundToInt() else 0 }
+    val glowStep = if (glowOn) rememberAmllGlowStep(entryTimeMs, durationMs, positionMs, emphasisAt) else 0
+    val glowStyle = if (glowStep > 0) {
+        val glowLevel = (glowStep / 32f * profile.blur).coerceIn(0f, 0.8f).div(0.6f).coerceAtMost(1f)
+        val glowRadius = fontSizePx * minOf(0.3f, profile.blur * 0.3f)
+        TextStyle(shadow = Shadow(color = Color.White.copy(alpha = glowLevel), blurRadius = glowRadius))
+    } else {
+        TextStyle.Default
     }
-    val glowLevel = (glowStep / 32f * profile.blur).coerceIn(0f, 0.8f).div(0.6f).coerceAtMost(1f)
-    val glowRadius = if (glowStep > 0) fontSizePx * minOf(0.3f, profile.blur * 0.3f) else 0f
 
     Layout(
         modifier = modifier,
@@ -175,12 +179,7 @@ internal fun AmllAnimatedCharacter(
                 lineHeight = (fontSize * 1.2f).sp,
                 fontWeight = fontWeight,
                 maxLines = 1,
-                style = TextStyle(
-                    shadow = Shadow(
-                        color = Color.White.copy(alpha = glowLevel),
-                        blurRadius = glowRadius,
-                    ),
-                ),
+                style = glowStyle,
             )
         },
     ) { measurables, constraints ->
@@ -232,11 +231,24 @@ internal fun AmllAnimatedCharacter(
 }
 
 @Composable
+private fun rememberAmllGlowStep(
+    entryTimeMs: Float,
+    durationMs: Float,
+    positionMs: () -> Float,
+    emphasisAt: (Float) -> Float,
+): Int {
+    val step by remember(entryTimeMs, durationMs, positionMs) {
+        derivedStateOf { (emphasisAt(positionMs()) * 32f).roundToInt() }
+    }
+    return step
+}
+
+@Composable
 internal fun rememberAmllMaskAlpha(target: Float): State<Float> {
-    var previousTarget = remember { target }
+    val previousTarget = remember { floatArrayOf(target) }
     val durationMs =
-        if (target > previousTarget) AmllMaskAttackDurationMs else AmllMaskReleaseDurationMs
-    SideEffect { previousTarget = target }
+        if (target > previousTarget[0]) AmllMaskAttackDurationMs else AmllMaskReleaseDurationMs
+    SideEffect { previousTarget[0] = target }
     return animateFloatAsState(
         targetValue = target,
         animationSpec = tween(

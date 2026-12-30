@@ -52,6 +52,7 @@ internal fun MobileLyricsHero(
     coverSize: Dp,
     titleModifier: Modifier = Modifier,
     lyricsModifier: Modifier = Modifier,
+    lyricsHorizontalPadding: Dp? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -94,8 +95,7 @@ internal fun MobileLyricsHero(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .then(lyricsModifier)
-                .lyricFadeMask(),
+                .then(lyricsModifier),
         ) {
             LyricsPanel(
                 lyrics = lyrics,
@@ -104,6 +104,7 @@ internal fun MobileLyricsHero(
                 isPlaying = player.playing,
                 onSeek = { lyricTimeSeconds -> onSeek(lyricTimeSeconds + lyricOffsetMs / 1_000.0) },
                 alignToTop = true,
+                horizontalContentPadding = lyricsHorizontalPadding,
             )
         }
     }

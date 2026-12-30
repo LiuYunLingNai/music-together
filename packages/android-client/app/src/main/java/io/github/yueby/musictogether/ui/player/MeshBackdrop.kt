@@ -142,8 +142,8 @@ internal fun MeshBackdrop(
             return@LaunchedEffect
         }
         val layer = withContext(Dispatchers.Default) {
-            MeshLayerState(meshTexture(source), buildMeshGeometry(pickMeshPreset()))
-        }
+            runCatching { MeshLayerState(meshTexture(source), buildMeshGeometry(pickMeshPreset())) }.getOrNull()
+        } ?: return@LaunchedEffect
         layers += layer
         layer.alpha.animateTo(1f, tween(550, easing = MeshFadeEasing))
         layers.removeAll { it !== layer }
@@ -201,7 +201,7 @@ internal fun MeshBackdrop(
 
 /** AMLL `calculateGradient`: peak detection over a 10-frame window. */
 private fun lowFreqGradient(history: ArrayDeque<Float>, level: Float): Float {
-    if (history.size < 10 && level !in history) {
+    if (history.size < 10) {
         history.addLast(level)
         return 0f
     }

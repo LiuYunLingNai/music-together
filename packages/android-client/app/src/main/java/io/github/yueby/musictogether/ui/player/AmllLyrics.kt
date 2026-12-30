@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.yueby.musictogether.lyrics.amllLineSpringParameters
@@ -57,6 +58,7 @@ internal fun LyricsPanel(
     onSeek: ((Double) -> Unit)? = null,
     alignToTop: Boolean = false,
     alignOverride: Float? = null,
+    horizontalContentPadding: Dp? = null,
 ) {
     val displaySettings = LocalPlayerDisplaySettings.current
     val rawPositionMs = (positionSeconds * 1_000.0 - lyricOffsetMs).toFloat().coerceAtLeast(0f)
@@ -153,11 +155,12 @@ internal fun LyricsPanel(
         }
 
         else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-            // AMLL `index.css` (8vw up to a 768 wide viewport, max(5vh, 2.5vw) beyond it) taken at 0.8x for phones.
-            val screen = LocalConfiguration.current
+            // AMLL `index.css` sized to this lyric pane rather than the full window so split landscape panes stay balanced.
+            val paneWidth = maxWidth.value
+            val paneHeight = maxHeight.value
             val viewportFontSize =
-                if (screen.screenWidthDp <= 768) screen.screenWidthDp * 0.064f
-                else maxOf(screen.screenHeightDp * 0.05f, screen.screenWidthDp * 0.025f)
+                if (paneWidth <= 768f) minOf(paneWidth * 0.064f, paneHeight * 0.095f)
+                else maxOf(paneHeight * 0.05f, paneWidth * 0.025f)
             val mainFontSize = (viewportFontSize.coerceAtLeast(12f) * displaySettings.lyricFontScale)
                 .coerceIn(12f, 96f)
             val translationFontSize =
@@ -262,6 +265,7 @@ internal fun LyricsPanel(
                 romanFontSize,
                 backgroundFontSize,
                 duetInset,
+                horizontalContentPadding,
                 density,
             ) {
                 AmllLineTypography(
@@ -269,7 +273,7 @@ internal fun LyricsPanel(
                     translationFontSize = translationFontSize,
                     romanFontSize = romanFontSize,
                     backgroundFontSize = backgroundFontSize,
-                    horizontalContentPadding = with(density) { (mainFontSize * 0.6f).sp.toDp() },
+                    horizontalContentPadding = horizontalContentPadding ?: with(density) { (mainFontSize * 0.6f).sp.toDp() },
                     duetInset = duetInset,
                     backgroundGap = with(density) {
                         (mainFontSize * 0.3f).sp.toDp()
@@ -487,8 +491,18 @@ internal fun LyricsPanel(
                                 .fillMaxWidth()
                                 .graphicsLayer { translationY = cascade.offsetFor(listIndex) },
                         ) {
-                            key(timelineFrame.seekGeneration) {
-                                    AmllLineGroup(
+                            if (item.groupIndex == 0 && interlude?.anchorGroupIndex == -1) {
+                                Spacer(
+                                    modifier = Modifier.height(
+                                        with(density) {
+                                            amllInterludeReservedHeight(
+                                                mainFontSize.sp.toPx(),
+                                            ).toDp()
+                                        },
+                                    ),
+                                )
+                            }
+                            AmllLineGroup(
                                         group = item.group,
                                         positionMs = smoothPositionMs,
                                         active =
@@ -498,6 +512,8 @@ internal fun LyricsPanel(
                                         hidden = displaySettings.lyricHidePassedLines &&
                                             !manualBrowseActive &&
                                             item.groupIndex < focusedGroupIndex,
+                                        lineDistance = kotlin.math.abs(item.groupIndex - focusedGroupIndex),
+                                        seekGeneration = timelineFrame.seekGeneration,
                                         blurRadius = if (displaySettings.lyricBlurEffect && !manualBrowseActive) {
                                             amllBlurLevel(item.groupIndex, focusedGroupIndex)
                                         } else {
@@ -547,10 +563,13 @@ internal fun LyricsPanel(
                                                 // Report where the line rests, not where the cascade has it now.
                                                 val bounds = moving.translate(0f, -cascade.offsetFor(listIndex))
                                                 if (item.groupIndex == focusedGroupIndex) {
-                                                    focusedGroupBoundsMeasurement = IndexedValue(
+                                                    val measured = IndexedValue(
                                                         index = item.groupIndex,
                                                         value = bounds,
                                                     )
+                                                    if (focusedGroupBoundsMeasurement != measured) {
+                                                        focusedGroupBoundsMeasurement = measured
+                                                    }
                                                 }
                                                 if (
                                                     manualBrowseActive &&
@@ -571,7 +590,6 @@ internal fun LyricsPanel(
                                         typography = lineTypography,
                                         motion = lineMotion,
                                     )
-                            }
                             if (item.groupIndex == interlude?.anchorGroupIndex) {
                                 Spacer(
                                     modifier = Modifier.height(

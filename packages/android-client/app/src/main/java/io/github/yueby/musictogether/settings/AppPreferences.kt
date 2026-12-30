@@ -249,6 +249,10 @@ internal class AppPreferences(context: Context) {
         lyricWordFadeWidth = preferences.getFloat(LYRIC_WORD_FADE_WIDTH_KEY, 0.5f),
         lyricHidePassedLines = preferences.getBoolean(LYRIC_HIDE_PASSED_KEY, false),
         lyricSwapTransRoman = preferences.getBoolean(LYRIC_SWAP_TRANS_ROMAN_KEY, false),
+        liveLyricNotification = preferences.getBoolean(LIVE_LYRIC_NOTIFICATION_KEY, false),
+        floatingLyricEnabled = preferences.getBoolean(FLOATING_LYRIC_ENABLED_KEY, false),
+        floatingLyricStatusBarMode = preferences.getBoolean(FLOATING_LYRIC_STATUS_BAR_KEY, true),
+        floatingLyricLocked = preferences.getBoolean(FLOATING_LYRIC_LOCKED_KEY, false),
     )
 
     fun setPlayerDisplaySettings(settings: PlayerDisplaySettings) {
@@ -276,6 +280,10 @@ internal class AppPreferences(context: Context) {
             .putFloat(LYRIC_WORD_FADE_WIDTH_KEY, settings.lyricWordFadeWidth)
             .putBoolean(LYRIC_HIDE_PASSED_KEY, settings.lyricHidePassedLines)
             .putBoolean(LYRIC_SWAP_TRANS_ROMAN_KEY, settings.lyricSwapTransRoman)
+            .putBoolean(LIVE_LYRIC_NOTIFICATION_KEY, settings.liveLyricNotification)
+            .putBoolean(FLOATING_LYRIC_ENABLED_KEY, settings.floatingLyricEnabled)
+            .putBoolean(FLOATING_LYRIC_STATUS_BAR_KEY, settings.floatingLyricStatusBarMode)
+            .putBoolean(FLOATING_LYRIC_LOCKED_KEY, settings.floatingLyricLocked)
             .apply()
     }
 
@@ -339,6 +347,25 @@ internal class AppPreferences(context: Context) {
         editor.apply()
     }
 
+    fun searchHistory(): List<String> {
+        val raw = preferences.getString(SEARCH_HISTORY_KEY, null) ?: return emptyList()
+        return runCatching {
+            val array = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val value = array.optString(i).trim()
+                    if (value.isNotEmpty()) add(value)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveSearchHistory(items: List<String>) {
+        val array = org.json.JSONArray()
+        items.take(MAX_SEARCH_HISTORY).forEach(array::put)
+        preferences.edit().putString(SEARCH_HISTORY_KEY, array.toString()).apply()
+    }
+
     private fun rejoinKey(serverUrl: String, roomId: String): String =
         "rejoin:$serverUrl:$roomId"
 
@@ -394,6 +421,10 @@ internal class AppPreferences(context: Context) {
         const val LYRIC_WORD_FADE_WIDTH_KEY = "player_lyric_word_fade_width"
         const val LYRIC_HIDE_PASSED_KEY = "player_lyric_hide_passed"
         const val LYRIC_SWAP_TRANS_ROMAN_KEY = "player_lyric_swap_trans_roman"
+        const val LIVE_LYRIC_NOTIFICATION_KEY = "player_live_lyric_notification"
+        const val FLOATING_LYRIC_ENABLED_KEY = "player_floating_lyric_enabled"
+        const val FLOATING_LYRIC_STATUS_BAR_KEY = "player_floating_lyric_status_bar"
+        const val FLOATING_LYRIC_LOCKED_KEY = "player_floating_lyric_locked"
         const val EQUALIZER_ENABLED_KEY = "equalizer_enabled"
         const val EQUALIZER_PRESET_KEY = "equalizer_preset"
         const val TTML_LYRICS_ENABLED_KEY = "ttml_lyrics_enabled"
@@ -404,5 +435,7 @@ internal class AppPreferences(context: Context) {
         const val PLAYBACK_SETTINGS_SCHEMA_KEY = "playback_settings_schema_version"
         const val PLAYBACK_SETTINGS_SCHEMA_VERSION = 2
         const val SYNC_PACKET_INTERVAL_KEY = "sync_packet_interval_seconds"
+        const val SEARCH_HISTORY_KEY = "search_history"
+        const val MAX_SEARCH_HISTORY = 12
     }
 }

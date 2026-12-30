@@ -12,7 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,7 +26,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Slider as MiuixSlider
 import top.yukonga.miuix.kmp.basic.Surface as MiuixSurface
 import top.yukonga.miuix.kmp.window.WindowListPopup
@@ -127,10 +130,6 @@ internal fun DropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
-    containerColor: Color = Color(0xF21A1A1C),
-    tonalElevation: Dp = 0.dp,
-    shadowElevation: Dp = 14.dp,
     content: @Composable () -> Unit,
 ) {
     WindowListPopup(
@@ -139,6 +138,13 @@ internal fun DropdownMenu(
         enableWindowDim = false,
         onDismissRequest = onDismissRequest,
     ) {
-        ListPopupColumn(content = content)
+        // Avoid ListPopupColumn's IntrinsicSize.Min stretching vertically inside sheets with BasicComponent items.
+        Column(
+            modifier = Modifier
+                .widthIn(min = 200.dp, max = 288.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 4.dp),
+            content = { content() },
+        )
     }
 }

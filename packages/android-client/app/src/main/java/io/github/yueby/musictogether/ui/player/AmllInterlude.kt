@@ -49,11 +49,12 @@ internal fun amllInterludeVisualState(
     val duration = (interlude.endTimeMs - interlude.startTimeMs).coerceAtLeast(1L).toFloat()
     val elapsed = (positionMs - interlude.startTimeMs).coerceIn(0f, duration)
     val remaining = (duration - elapsed).coerceAtLeast(0f)
-    val body = duration - 1_500f
-    if (body < (AmllInterludeMinimumDurationMs - 1_500L).toFloat() || elapsed <= 500f || remaining <= 0f) {
+    val enterHoldMs = if (interlude.anchorGroupIndex == -1) 0f else 500f
+    val body = duration - enterHoldMs - 1_000f
+    if (body < (AmllInterludeMinimumDurationMs - 1_500L).toFloat() || elapsed < enterHoldMs || (enterHoldMs > 0f && elapsed == enterHoldMs) || remaining <= 0f) {
         return AmllInterludeVisualState(0f, listOf(0f, 0f, 0f))
     }
-    val time = elapsed - 500f
+    val time = elapsed - enterHoldMs
     val period = body / (body / 4_000f).toInt().coerceAtLeast(1)
     val scale = when {
         remaining < 250f -> 1.25f - 0.85f * DotShrink.transform(1f - remaining / 250f)
@@ -120,6 +121,11 @@ internal fun AmllInterludeOverlay(
         repeat(3) { index ->
             val baseX = x + dotSizePx / 2f + index * (dotSizePx + dotGapPx)
             val scaledX = centerX + (baseX - centerX) * visual.scale
+            drawCircle(
+                color = Color.White.copy(alpha = visual.dotAlphas[index] * 0.22f),
+                radius = dotSizePx * 0.72f * visual.scale,
+                center = androidx.compose.ui.geometry.Offset(scaledX, centerY),
+            )
             drawCircle(
                 color = Color.White.copy(alpha = visual.dotAlphas[index]),
                 radius = dotSizePx / 2f * visual.scale,

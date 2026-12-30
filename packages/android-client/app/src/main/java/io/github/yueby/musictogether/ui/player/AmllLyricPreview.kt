@@ -116,15 +116,20 @@ internal fun AmllTimestampPreview(
         ).size.width.toFloat()
     }
     val targetVisualLine = geometry?.primaryText?.visualLinesInRoot?.lastOrNull()
+    val horizontalInsetPx = with(density) { 20.dp.toPx() }
     val timestampX = targetVisualLine?.let { visualLine ->
         amllFixedTimestampXInRoot(
             visualLine = visualLine,
             timestampWidthPx = timestampWidth,
             containerBoundsInRoot = containerBoundsInRoot,
-            horizontalInsetPx = with(density) { 20.dp.toPx() },
+            horizontalInsetPx = horizontalInsetPx,
             gapPx = with(density) { 12.dp.toPx() },
             preferLeft = line?.isDuet == true,
-        )
+        ) ?: if (containerBoundsInRoot.width > 0f) {
+            if (line?.isDuet == true) containerBoundsInRoot.left + horizontalInsetPx
+            else (containerBoundsInRoot.right - horizontalInsetPx - timestampWidth)
+                .coerceAtLeast(containerBoundsInRoot.left + horizontalInsetPx)
+        } else null
     }
     val currentTimestamp = timestampX?.let { xInRootPx ->
         targetVisualLine?.let { visualLine ->
