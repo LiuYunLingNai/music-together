@@ -32,6 +32,7 @@ import io.github.yueby.musictogether.ui.designsystem.AppSpacing
 import io.github.yueby.musictogether.ui.designsystem.AppTabRow
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.PullToRefresh
 import io.github.yueby.musictogether.ui.designsystem.AppBarIconButton
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -67,10 +68,17 @@ internal fun HotSongsPane(state: AppState, viewModel: MusicTogetherViewModel, on
                 onAction = { viewModel.loadHotSongs(refresh = true) },
             )
             hot.tracks.isEmpty() -> AppEmptyState(Lucide.Flame, "暂无热歌", Modifier.padding(padding))
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = AppSpacing.ListBottom),
+            else -> PullToRefresh(
+                isRefreshing = hot.loading,
+                onRefresh = { viewModel.loadHotSongs(refresh = true) },
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp),
+                refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新完成"),
             ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().overScrollVertical(),
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = AppSpacing.ListBottom),
+                ) {
                 if (hot.error != null) {
                     item(key = "refresh-error") {
                         AppListErrorFooter("刷新失败，点击重试：${hot.error.orEmpty()}", onRetry = { viewModel.loadHotSongs(refresh = true) })
@@ -96,6 +104,7 @@ internal fun HotSongsPane(state: AppState, viewModel: MusicTogetherViewModel, on
                         }
                         else -> AppListEndFooter("已加载全部 ${hot.tracks.size} 首")
                     }
+                }
                 }
             }
         }

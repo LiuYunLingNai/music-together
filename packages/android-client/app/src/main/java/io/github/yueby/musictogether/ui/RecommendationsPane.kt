@@ -64,6 +64,7 @@ internal fun PersonalRecommendations(
     val platforms = recommendationPlatforms(state.recommendations)
     var selectedPlatform by remember(room.id) { mutableStateOf<String?>(null) }
     val selectedRecommendation = state.recommendations.firstOrNull { it.platform == selectedPlatform }
+    val topInset = contentPadding.calculateTopPadding()
     val bottomInset = contentPadding.calculateBottomPadding()
 
     LaunchedEffect(room.id, state.recommendationsLoaded, state.recommendationsLoading) {
@@ -73,7 +74,7 @@ internal fun PersonalRecommendations(
         if (selectedPlatform !in platforms) selectedPlatform = platforms.firstOrNull()
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = topInset)) {
         when {
             state.recommendationsLoading && state.recommendations.isEmpty() -> AppLoadingState(
                 modifier = Modifier.padding(bottom = bottomInset),

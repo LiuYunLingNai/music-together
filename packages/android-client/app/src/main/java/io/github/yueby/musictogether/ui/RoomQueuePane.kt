@@ -25,7 +25,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,11 +39,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.LocateFixed
 import com.composables.icons.lucide.X
+import io.github.yueby.musictogether.ui.designsystem.AppAnchorMenuHost
 import io.github.yueby.musictogether.ui.designsystem.AppModalBottomSheet
 import io.github.yueby.musictogether.ui.designsystem.LocalAppWindowSheet
+import io.github.yueby.musictogether.ui.designsystem.LocalHeaderBackdrop
+import io.github.yueby.musictogether.ui.designsystem.LocalInGlassPanel
+import io.github.yueby.musictogether.ui.designsystem.LocalInGlassSurface
+import io.github.yueby.musictogether.ui.designsystem.LocalInGlassTopBar
+import io.github.yueby.musictogether.ui.designsystem.LocalInSheetGlassHost
+import io.github.yueby.musictogether.ui.designsystem.LocalPageGlassEnabled
 import io.github.yueby.musictogether.ui.designsystem.appOverlaySurfaceColor
+import io.github.yueby.musictogether.ui.designsystem.rememberAppBlurBackdrop
+import io.github.yueby.musictogether.ui.designsystem.LocalAppSheetHeaderPadding
+import io.github.yueby.musictogether.ui.designsystem.LocalInPhoneBottomSheet
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -91,12 +105,17 @@ import io.github.yueby.musictogether.ui.designsystem.AppAnchorMenu
 import io.github.yueby.musictogether.ui.designsystem.AppDialog
 import io.github.yueby.musictogether.ui.designsystem.AppEmptyState
 import io.github.yueby.musictogether.ui.designsystem.AppMenuItem
+import io.github.yueby.musictogether.ui.designsystem.AppSwipeAction
+import io.github.yueby.musictogether.ui.designsystem.AppSwipeActionRow
 import io.github.yueby.musictogether.ui.designsystem.AppBarIconButton
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -111,13 +130,85 @@ internal fun QueuePanelContent(
     viewModel: MusicTogetherViewModel,
     onDismiss: () -> Unit,
     onDownloadCurrent: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
 ) {
-    val listState = rememberLazyListState()
+    val inBottomSheet = LocalInPhoneBottomSheet.current
+    val headerPadding = LocalAppSheetHeaderPadding.current
     Column(Modifier.fillMaxSize()) {
-        QueuePanelHeader(room, viewModel.canControl(), listState, onDismiss) { QueueClearAction(room, viewModel) }
-        Box(Modifier.weight(1f)) {
-            QueuePane(room, viewModel, listState, onDownloadCurrent = onDownloadCurrent)
+        if (!inBottomSheet) {
+            QueuePanelHeader(room, viewModel.canControl(), listState, onDismiss) { QueueClearAction(room, viewModel) }
         }
+        Box(Modifier.weight(1f)) {
+            QueuePane(
+                room = room,
+                viewModel = viewModel,
+                listState = listState,
+                contentPadding = headerPadding,
+                onDownloadCurrent = onDownloadCurrent,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun RoomPanelHeader(
+    title: String,
+    closeDescription: String,
+    onDismiss: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    icon: ImageVector? = null,
+    subtitle: String? = null,
+    actions: @Composable () -> Unit = {},
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(
+                start = if (onBack != null) 8.dp else 20.dp,
+                end = 8.dp,
+                top = 10.dp,
+                bottom = 10.dp,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            onBack?.let { back ->
+                AppBarIconButton(onClick = back, modifier = Modifier.size(48.dp)) {
+                    Icon(Lucide.ArrowLeft, "返回")
+                }
+            }
+            icon?.let {
+                Icon(it, contentDescription = null, modifier = Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    modifier = Modifier.semantics { heading() },
+                    style = MiuixTheme.textStyles.title4,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                subtitle?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        it,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                actions()
+                AppBarIconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                    Icon(Lucide.X, closeDescription)
+                }
+            }
+        }
+        HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f))
     }
 }
 
@@ -130,28 +221,21 @@ internal fun QueuePanelHeader(
     clearAction: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("播放队列", modifier = Modifier.semantics { heading() },
-                style = MiuixTheme.textStyles.title4, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${room.queue.size} 首" + if (canControl) " · 长按拖动排序" else "",
-                style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        val currentIndex = room.queue.indexOfFirst { it.id == room.currentTrack?.id }
-        AppBarIconButton(
-            onClick = { scope.launch { listState.animateScrollToItem(currentIndex) } },
-            enabled = currentIndex >= 0,
-            modifier = Modifier.size(48.dp),
-        ) { Icon(Lucide.LocateFixed, "定位当前播放") }
-        clearAction()
-        AppBarIconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
-            Icon(Lucide.X, "关闭播放队列")
-        }
-    }
+    val currentIndex = room.queue.indexOfFirst { it.id == room.currentTrack?.id }
+    RoomPanelHeader(
+        title = "播放队列",
+        subtitle = "${room.queue.size} 首" + if (canControl) " · 长按拖动排序" else "",
+        closeDescription = "关闭播放队列",
+        onDismiss = onDismiss,
+        actions = {
+            AppBarIconButton(
+                onClick = { scope.launch { listState.animateScrollToItem(currentIndex) } },
+                enabled = currentIndex >= 0,
+                modifier = Modifier.size(48.dp),
+            ) { Icon(Lucide.LocateFixed, "定位当前播放") }
+            clearAction()
+        },
+    )
 }
 
 internal enum class RoomPanel(val route: AppRoute, val title: String, val minWidth: Dp, val maxWidth: Dp) {
@@ -166,6 +250,8 @@ internal enum class RoomPanel(val route: AppRoute, val title: String, val minWid
 
 internal fun useSideQueue(width: Dp, height: Dp): Boolean = width >= 560.dp && width > height
 
+internal fun useInlineSidePane(width: Dp, height: Dp): Boolean = width >= 1000.dp && width > height
+
 internal fun roomPanelFor(route: AppRoute, width: Dp, height: Dp): RoomPanel? {
     if (route == AppRoute.Queue) return RoomPanel.Queue
     if (!useSideQueue(width, height)) return null
@@ -178,6 +264,10 @@ internal fun RoomPanelOverlay(
     onDismiss: () -> Unit,
     onDismissFinished: () -> Unit,
     panel: RoomPanel,
+    sheetTitle: String? = null,
+    sheetEndAction: (@Composable () -> Unit)? = null,
+    sheetProgressiveBlur: Boolean = false,
+    sheetScrollOffset: (() -> Float)? = null,
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -185,67 +275,107 @@ internal fun RoomPanelOverlay(
             val panelHeight = maxHeight * 0.72f
             AppModalBottomSheet(
                 show = open,
+                title = sheetTitle,
+                endAction = sheetEndAction,
+                progressiveBlur = sheetProgressiveBlur,
+                scrollOffset = sheetScrollOffset,
                 onDismissRequest = onDismiss,
                 onDismissFinished = onDismissFinished,
             ) {
-                Box(Modifier.fillMaxWidth().height(panelHeight).semantics { paneTitle = panel.title }) { content() }
+                CompositionLocalProvider(LocalInPhoneBottomSheet provides true) {
+                    Box(Modifier.fillMaxWidth().height(panelHeight).semantics { paneTitle = panel.title }) { content() }
+                }
             }
         } else {
-            val backdrop = LocalPageBackdrop.current
-            Dialog(
-                onDismissRequest = onDismiss,
-                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+            GlassSideDrawerOverlay(
+                open = open,
+                title = panel.title,
+                minWidth = panel.minWidth,
+                maxWidth = panel.maxWidth,
+                onDismiss = onDismiss,
+                onDismissFinished = onDismissFinished,
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun GlassSideDrawerOverlay(
+    open: Boolean,
+    title: String,
+    onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
+    minWidth: Dp = 360.dp,
+    maxWidth: Dp = 480.dp,
+    content: @Composable () -> Unit,
+) {
+    val backdrop = LocalPageBackdrop.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val dim = if (LocalAppIsDark.current) 0.32f else 0.22f
+        SideEffect { window?.setDimAmount(dim) }
+        val visible = remember { MutableTransitionState(false) }
+        visible.targetState = open
+        LaunchedEffect(open, visible.isIdle) {
+            if (!open && visible.isIdle) onDismissFinished()
+        }
+        BoxWithConstraints(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime)),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            val width = (this.maxWidth * 0.5f).coerceIn(minWidth, maxWidth).coerceAtMost((this.maxWidth - 24.dp).coerceAtLeast(0.dp))
+            val height = (maxHeight - 24.dp).coerceIn(0.dp, 680.dp)
+            Box(Modifier.fillMaxSize().clearAndSetSemantics { }.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ))
+            AnimatedVisibility(
+                visibleState = visible,
+                enter = slideInHorizontally(tween(310)) { it } + fadeIn(tween(180)),
+                exit = slideOutHorizontally(tween(210)) { it } + fadeOut(tween(170)),
             ) {
-                val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-                val dim = if (LocalAppIsDark.current) 0.32f else 0.22f
-                SideEffect { window?.setDimAmount(dim) }
-                val visible = remember { MutableTransitionState(false) }
-                visible.targetState = open
-                LaunchedEffect(open, visible.isIdle) {
-                    if (!open && visible.isIdle) onDismissFinished()
-                }
-                BoxWithConstraints(
-                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-                    contentAlignment = Alignment.CenterEnd,
+                val shape = remember { GlassShape(24.dp) }
+                val surface = Modifier.clip(shape).background(appOverlaySurfaceColor())
+                val glassEnabled = backdrop != null && LocalPageGlassEnabled.current
+                val material = if (backdrop != null) {
+                    Modifier.glassPanel(
+                        backdrop = backdrop,
+                        shape = shape,
+                        style = GlassDefaults.style(LocalAppIsDark.current),
+                        material = GlassBottomSheetDefaults.material(),
+                        stroke = GlassBottomSheetDefaults.stroke(),
+                        fallback = surface,
+                    ).background(
+                        MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (LocalAppIsDark.current) 0.58f else 0.24f),
+                        shape,
+                    )
+                } else surface
+                val panelBodyBackdrop = rememberAppBlurBackdrop(glassEnabled, backgroundColor = Color.Transparent)
+                Box(
+                    Modifier.padding(end = 12.dp).size(width, height)
+                        .pointerInput(Unit) {
+                            awaitEachGesture { awaitFirstDown(requireUnconsumed = false) }
+                        }
+                        .semantics { paneTitle = title }
+                        .then(material).clip(shape),
                 ) {
-                    val width = panel.widthFor(maxWidth)
-                    val height = (maxHeight - 24.dp).coerceIn(0.dp, 680.dp)
-                    Box(Modifier.fillMaxSize().clearAndSetSemantics { }.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ))
-                    AnimatedVisibility(
-                        visibleState = visible,
-                        enter = slideInHorizontally(tween(310)) { it } + fadeIn(tween(180)),
-                        exit = slideOutHorizontally(tween(210)) { it } + fadeOut(tween(170)),
-                    ) {
-                        val shape = remember { GlassShape(24.dp) }
-                        val surface = Modifier.clip(shape).background(appOverlaySurfaceColor())
-                        val material = if (backdrop != null) {
-                            Modifier.glassPanel(
-                                backdrop = backdrop,
-                                shape = shape,
-                                style = GlassDefaults.style(LocalAppIsDark.current),
-                                material = GlassBottomSheetDefaults.material(),
-                                stroke = GlassBottomSheetDefaults.stroke(),
-                                fallback = surface,
-                            ).background(
-                                MiuixTheme.colorScheme.surfaceContainer.copy(alpha = if (LocalAppIsDark.current) 0.58f else 0.24f),
-                                shape,
-                            )
-                        } else surface
+                    AppAnchorMenuHost(Modifier.fillMaxSize()) {
                         Box(
-                            Modifier.padding(end = 12.dp).size(width, height)
-                                .pointerInput(Unit) {
-                                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false) }
-                                }
-                                .semantics { paneTitle = panel.title }
-                                .then(material).clip(shape),
+                            Modifier.fillMaxSize()
+                                .then(if (panelBodyBackdrop != null) Modifier.layerBackdrop(panelBodyBackdrop) else Modifier),
                         ) {
                             CompositionLocalProvider(
                                 LocalAppWindowSheet provides true,
-                                LocalPageBackdrop provides null,
+                                LocalInSheetGlassHost provides (panelBodyBackdrop != null),
+                                LocalInGlassSurface provides (backdrop != null),
+                                LocalInGlassTopBar provides glassEnabled,
+                                LocalPageBackdrop provides panelBodyBackdrop,
+                                LocalHeaderBackdrop provides panelBodyBackdrop,
                             ) { content() }
                         }
                     }
@@ -255,6 +385,7 @@ internal fun RoomPanelOverlay(
     }
 }
 
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 internal fun QueuePane(
     room: RoomState,
@@ -285,13 +416,17 @@ internal fun QueuePane(
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
         if (snapshot == room.queue) preview = preview?.moveQueueItem(from.index, to.index)
     }
+    val listPadding = PaddingValues(
+        top = contentPadding.calculateTopPadding() + 4.dp,
+        bottom = contentPadding.calculateBottomPadding() + 24.dp,
+    )
     LazyColumn(
-        modifier = Modifier.fillMaxSize().overScrollVertical(),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScrollBar(state = listState, trackPadding = listPadding)
+            .overScrollVertical(),
         state = listState,
-        contentPadding = PaddingValues(
-            top = contentPadding.calculateTopPadding() + 4.dp,
-            bottom = contentPadding.calculateBottomPadding() + 24.dp,
-        ),
+        contentPadding = listPadding,
     ) {
         itemsIndexed(order, key = { index, track -> if (uniqueIds) track.id else "${track.id}:$index" }) { index, track ->
             ReorderableItem(
@@ -377,17 +512,27 @@ internal fun QueueTrackRow(
         current -> primary.copy(alpha = 0.12f)
         else -> Color.Transparent
     }
-    BasicComponent(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .graphicsLayer {
-                val scale = 1f + 0.02f * lift
-                scaleX = scale
-                scaleY = scale
+    val swipeActions = if (canControl && !dragging) {
+        buildList {
+            if (!current) {
+                add(AppSwipeAction("置顶", Lucide.ArrowUpToLine, primary, onClick = onPin))
             }
-            .clip(RoundedCornerShape(16.dp))
-            .background(container),
+            add(AppSwipeAction("移除", Lucide.Trash2, MiuixTheme.colorScheme.error, onClick = onRemove))
+        }
+    } else {
+        emptyList()
+    }
+    AppSwipeActionRow(actions = swipeActions) {
+        BasicComponent(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val scale = 1f + 0.02f * lift
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(RoundedCornerShape(16.dp))
+                .background(container),
         startAction = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -437,7 +582,8 @@ internal fun QueueTrackRow(
                 add(AppMenuItem(if (canControl) "移除" else "投票移除", Lucide.Trash2, destructive = true, onClick = onRemove))
             }
         },
-        insideMargin = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        // Align drag handle / cover at 20dp left and menu icon at 20dp right to match RoomPanelHeader edges.
+        insideMargin = PaddingValues(start = if (canReorder) 0.dp else 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         onClick = rememberHapticClick { menuOpen = true },
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -463,6 +609,7 @@ internal fun QueueTrackRow(
                 )
             }
         }
+    }
     }
 }
 

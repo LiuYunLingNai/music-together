@@ -230,12 +230,17 @@ private fun AccountIdEditor(state: AppState, viewModel: MusicTogetherViewModel) 
             value = accountId,
             onValueChange = { accountId = it.lowercase().take(32) },
             modifier = Modifier.fillMaxWidth(),
-            label = "账号 ID（3-32 位小写字母、数字、_ 或 -）",
+            label = "账号 ID",
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Ascii,
                 imeAction = if (profile.hasPassword) ImeAction.Next else ImeAction.Done,
             ),
+        )
+        Text(
+            "3–32 位小写字母、数字、_ 或 -",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         if (profile.hasPassword) {
             AppTextField(
@@ -303,10 +308,15 @@ private fun AccountAccessControls(state: AppState, viewModel: MusicTogetherViewM
                 value = newPassword,
                 onValueChange = { newPassword = it.take(128) },
                 modifier = Modifier.fillMaxWidth(),
-                label = "设置密码（至少 8 位）",
+                label = "新密码",
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            )
+            Text(
+                "至少 8 位",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             AppButton(
                 text = "保护当前账号",

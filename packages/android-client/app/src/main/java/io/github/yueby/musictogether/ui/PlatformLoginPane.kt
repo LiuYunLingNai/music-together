@@ -53,13 +53,6 @@ import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val platformOptions = listOf(
-    "netease" to "网易云",
-    "tencent" to "QQ 音乐",
-    "kugou" to "酷狗",
-    "bilibili" to "B站",
-)
-
 @Composable
 internal fun PlatformLoginCard(
     platform: String,

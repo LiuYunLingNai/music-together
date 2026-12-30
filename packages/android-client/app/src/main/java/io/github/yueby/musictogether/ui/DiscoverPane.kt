@@ -41,6 +41,7 @@ import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
 import io.github.yueby.musictogether.ui.designsystem.AppRadii
 import io.github.yueby.musictogether.ui.designsystem.AppSpacing
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -74,11 +75,18 @@ internal fun DiscoverPane(
             onAction = { viewModel.loadDiscover(force = true) },
             modifier = Modifier.padding(contentPadding),
         )
-        else -> LazyColumn(
-            modifier = Modifier.fillMaxSize().overScrollVertical(),
-            contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + 6.dp, bottom = AppSpacing.ListBottom + bottomInset),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+        else -> PullToRefresh(
+            isRefreshing = discover.loading,
+            onRefresh = { viewModel.loadDiscover(force = true) },
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + 8.dp),
+            refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新完成"),
         ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().overScrollVertical(),
+                contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + 6.dp, bottom = AppSpacing.ListBottom + bottomInset),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
             if (home.radar.isNotEmpty()) {
                 item(key = "radar") {
                     DiscoverSection("雷达歌单") {
@@ -112,14 +120,15 @@ internal fun DiscoverPane(
                     }
                 }
             }
-            if (home.failed.isNotEmpty()) {
-                item(key = "failed") {
-                    Text(
-                        "部分栏目暂时加载失败",
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.PageHorizontal),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+                if (home.failed.isNotEmpty()) {
+                    item(key = "failed") {
+                        Text(
+                            "部分栏目暂时加载失败",
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.PageHorizontal),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
             }
         }

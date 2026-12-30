@@ -28,6 +28,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -38,6 +42,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,11 +73,18 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 internal fun SettingsList(padding: PaddingValues, content: LazyListScope.() -> Unit) {
+    val listState = rememberLazyListState()
+    val listPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp)
     LazyColumn(
-        modifier = Modifier.fillMaxSize().overScrollVertical(),
-        contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 24.dp),
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScrollBar(state = listState, trackPadding = listPadding)
+            .overScrollVertical(),
+        contentPadding = listPadding,
         content = content,
     )
 }
@@ -235,8 +249,51 @@ private fun LazyListScope.shareCardGroup(
 
 @Composable
 internal fun PlayerSettingsPage(settings: PlayerDisplaySettings, viewModel: MusicTogetherViewModel, padding: PaddingValues) {
+    val context = LocalContext.current
     fun update(transform: (PlayerDisplaySettings) -> PlayerDisplaySettings) = viewModel.updatePlayerDisplaySettings(transform)
     SettingsList(padding) {
+        settingsGroup("系统歌词", "system-lyric") {
+            SettingSwitch(
+                "实况歌词通知",
+                "在通知栏与锁屏原地更新逐词歌词，Android 16+ 启用实况样式",
+                Lucide.AudioLines,
+                settings.liveLyricNotification,
+            ) { v -> update { it.copy(liveLyricNotification = v) } }
+            SettingSwitch(
+                "状态栏 / 悬浮歌词",
+                "在其他应用顶层显示歌词；开启前需授予悬浮窗权限",
+                Lucide.Sparkles,
+                settings.floatingLyricEnabled,
+            ) { v ->
+                if (v && !Settings.canDrawOverlays(context)) {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(intent) }
+                        .onFailure { android.util.Log.w("PlayerSettings", "Unable to open overlay settings", it) }
+                }
+                update { it.copy(floatingLyricEnabled = v) }
+            }
+            if (settings.floatingLyricEnabled) {
+                SettingChoice(
+                    "悬浮模式",
+                    "状态栏贴顶避让挖孔；自由悬浮可拖动位置",
+                    Lucide.ChevronsUpDown,
+                    listOf(true, false),
+                    settings.floatingLyricStatusBarMode,
+                    { if (it) "状态栏" else "自由悬浮" },
+                ) { mode -> update { it.copy(floatingLyricStatusBarMode = mode) } }
+                if (!settings.floatingLyricStatusBarMode) {
+                    SettingSwitch(
+                        "锁定触摸穿透",
+                        "锁定后点击穿透悬浮歌词，关闭可上下拖动调整位置",
+                        Lucide.Eye,
+                        settings.floatingLyricLocked,
+                    ) { v -> update { it.copy(floatingLyricLocked = v) } }
+                }
+            }
+        }
         settingsGroup("辅助歌词", "aux") {
             SettingSwitch("显示翻译", "在主歌词下方显示翻译", Lucide.Languages, settings.showTranslation) { v -> update { it.copy(showTranslation = v) } }
             SettingSwitch("显示音译", "显示罗马音或逐词音译", Lucide.Languages, settings.showRomanization) { v -> update { it.copy(showRomanization = v) } }

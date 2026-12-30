@@ -74,12 +74,14 @@ internal fun RoomScreen(
     shellOnTop: Boolean,
     onMinimizePlayer: () -> Unit,
     onOpenClassicRoute: (AppRoute) -> Unit,
+    backEnabled: Boolean = shellOnTop,
 ) {
     val room = appState.room ?: return
+    PrefetchNextCovers(queue = room.queue, currentTrackId = room.currentTrack?.id)
     val navigator = LocalAppNavigator.current
     var immersive by rememberSaveable(appState.serverUrl, room.id) { mutableStateOf(false) }
     ImmersiveWindow(enabled = immersive && shellOnTop)
-    var landscapeChromeVisible by remember(room.id, room.currentTrack?.id) { mutableStateOf(true) }
+    var landscapeChromeVisible by remember(room.id) { mutableStateOf(true) }
     var touching by remember { mutableStateOf(false) }
     val accessibility = LocalContext.current.getSystemService(AccessibilityManager::class.java)
     var exploring by remember(accessibility) { mutableStateOf(accessibility?.isTouchExplorationEnabled == true) }
@@ -94,13 +96,13 @@ internal fun RoomScreen(
     val openRoute: (AppRoute) -> Unit = { route ->
         roomMenuExpanded = false
         landscapeChromeVisible = true
-        if (immersive) navigator.open(route) else onOpenClassicRoute(route)
+        onOpenClassicRoute(route)
     }
 
     val roomBackdrop = rememberAppBlurBackdrop(LocalPageGlassEnabled.current && !immersive)
     val glassMenuHandlesBack = roomBackdrop != null && LocalNavigationEventDispatcherOwner.current != null
     val minimizeGesture = LocalPlayerMinimizeGesture.current
-    PredictiveBackHandler(enabled = shellOnTop && !(roomMenuExpanded && glassMenuHandlesBack)) { progress ->
+    PredictiveBackHandler(enabled = backEnabled && !(roomMenuExpanded && glassMenuHandlesBack)) { progress ->
         val action = resolveRoomBackAction(roomMenuExpanded, immersive)
         try {
             progress.collect { event ->
@@ -122,6 +124,8 @@ internal fun RoomScreen(
             appState = appState,
             viewModel = viewModel,
             visible = shellOnTop,
+            backEnabled = backEnabled,
+            keepWebViewAlive = !shellOnTop && navigator.atShell,
             onExit = { immersive = false },
             onOpenQueue = { openRoute(AppRoute.Queue) },
             onOpenChat = { openRoute(AppRoute.Chat) },
@@ -129,7 +133,7 @@ internal fun RoomScreen(
         return
     }
 
-    AppAnchorMenuHost {
+    AppAnchorMenuHost(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
             val pinned = !landscape || !playing || roomMenuExpanded || lyricCalibrationOpen || exploring || !shellOnTop
@@ -138,7 +142,7 @@ internal fun RoomScreen(
             LaunchedEffect(headerVisible, touching) {
                 if (!touching) details.animateTo(if (headerVisible) 1f else 0f, tween(if (headerVisible) 260 else 210))
             }
-            LaunchedEffect(pinned, touching, landscapeChromeVisible, room.currentTrack?.id) {
+            LaunchedEffect(pinned, touching, landscapeChromeVisible) {
                 if (pinned) {
                     landscapeChromeVisible = true
                 } else if (!touching && landscapeChromeVisible) {
@@ -206,7 +210,7 @@ internal fun RoomScreen(
                 )
             }
             if (landscape) {
-                Box(Modifier.fillMaxSize().pointerInput(room.currentTrack?.id) {
+                Box(Modifier.fillMaxSize().pointerInput(room.id) {
                     try {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

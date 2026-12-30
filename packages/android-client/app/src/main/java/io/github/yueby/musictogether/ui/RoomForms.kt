@@ -92,12 +92,18 @@ internal fun CreateRoomForm(state: AppState, viewModel: MusicTogetherViewModel) 
                     password = it.take(32)
                     if (error != null) viewModel.clearRoomEntryError()
                 },
-                label = "密码（可选，留空即公开加入）",
+                label = "房间密码",
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
+            )
+            Text(
+                "可选，留空即公开加入。",
+                modifier = Modifier.padding(horizontal = 4.dp),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Text(
                 "创建后你将成为房主，可在「房间与同步」里调整音质、可见性和权限。",

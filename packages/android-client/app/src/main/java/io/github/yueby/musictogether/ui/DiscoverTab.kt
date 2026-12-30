@@ -5,6 +5,9 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.CloudOff
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.SearchX
+import com.composables.icons.lucide.History
+import com.composables.icons.lucide.X
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +86,8 @@ import androidx.compose.ui.graphics.Color
 import io.github.yueby.musictogether.ui.designsystem.AppTabRow
 import io.github.yueby.musictogether.ui.designsystem.appRaisedSurfaceColor
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -132,9 +137,11 @@ internal fun DiscoverTab(state: AppState, viewModel: MusicTogetherViewModel, bot
                 onAction = { navigator.open(AppRoute.Server) },
                 modifier = Modifier.padding(padding),
             )
-            inRoom && tab == 1 -> Box(Modifier.padding(top = padding.calculateTopPadding())) {
-                PersonalRecommendations(state, viewModel, PaddingValues(bottom = bottomPadding))
-            }
+            inRoom && tab == 1 -> PersonalRecommendations(
+                state,
+                viewModel,
+                PaddingValues(top = padding.calculateTopPadding(), bottom = bottomPadding),
+            )
             else -> DiscoverPane(viewModel, padding)
         }
     }
@@ -174,6 +181,7 @@ private fun SearchEntryContent(onClick: () -> Unit, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 internal fun SearchScreen(
     state: AppState,
@@ -188,6 +196,7 @@ internal fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val queueKeys = rememberQueueKeys(state)
+    val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val connected = state.connectionStatus == ConnectionStatus.Connected
     val submit: (String) -> Unit = { query ->
@@ -319,12 +328,77 @@ internal fun SearchScreen(
                             actionText = "重试",
                             onAction = { viewModel.search(state.searchKeyword, state.searchSource) },
                         )
-                    !state.searchHasSearched -> AppEmptyState(
-                        Lucide.Search,
-                        "搜索全网音乐",
-                        modifier = Modifier.padding(top = top),
-                        summary = if (state.room != null) "点结果直接点歌，长列表可继续上滑加载" else "加入房间后可点歌，现在可以下载或收藏到歌单",
-                    )
+                    !state.searchHasSearched -> {
+                        if (history.isEmpty()) {
+                            AppEmptyState(
+                                Lucide.Search,
+                                "搜索全网音乐",
+                                modifier = Modifier.padding(top = top),
+                                summary = if (state.room != null) "点结果直接点歌，长列表可继续上滑加载" else "加入房间后可点歌，现在可以下载或收藏到歌单",
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize().overScrollVertical(),
+                                contentPadding = PaddingValues(top = top + 8.dp, bottom = AppSpacing.ListBottom, start = 16.dp, end = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                item(key = "history-header") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Icon(Lucide.History, contentDescription = null, modifier = Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                            Text("搜索历史", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                        }
+                                        Text(
+                                            "清空",
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable(onClick = viewModel::clearSearchHistory)
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            style = MiuixTheme.textStyles.footnote1,
+                                            color = MiuixTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                                item(key = "history-chips") {
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        history.forEach { item ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                                                    .clickable {
+                                                        keyword = item
+                                                        submit(item)
+                                                    }
+                                                    .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(item, style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(20.dp)
+                                                        .clip(CircleShape)
+                                                        .clickable { viewModel.removeSearchHistory(item) },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(Lucide.X, contentDescription = "移除 $item", modifier = Modifier.size(12.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     state.searchSource == "all" -> UnifiedSearchResults(state, viewModel, queueKeys, resultPadding, Modifier.fillMaxSize())
                     state.searchResults.isEmpty() -> AppEmptyState(
                         Lucide.SearchX,
@@ -333,7 +407,10 @@ internal fun SearchScreen(
                         summary = if (state.searchSource == "bilibili") "检查链接、BV 号或换个关键词" else "换个关键词或音源试试",
                     )
                     else -> LazyColumn(
-                        modifier = Modifier.fillMaxSize().overScrollVertical(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScrollBar(state = listState, trackPadding = resultPadding)
+                            .overScrollVertical(),
                         state = listState,
                         contentPadding = resultPadding,
                     ) {

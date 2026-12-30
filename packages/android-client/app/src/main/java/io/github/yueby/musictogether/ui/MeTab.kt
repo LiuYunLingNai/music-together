@@ -4,6 +4,7 @@ import androidx.compose.runtime.LaunchedEffect
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Bug
 import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.Disc3
 import com.composables.icons.lucide.DoorOpen
 import com.composables.icons.lucide.HardDriveDownload
 import com.composables.icons.lucide.Music
@@ -11,8 +12,8 @@ import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.Server
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.ShieldCheck
+import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.User
-import com.composables.icons.lucide.Volume2
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -130,7 +131,7 @@ internal fun MeTab(state: AppState, viewModel: MusicTogetherViewModel, bottomPad
             }
             settingsGroup("个性化", "personal") {
                 MeEntry(Lucide.Palette, "外观与主题", "主题、模糊、底栏与分享卡片") { navigator.open(AppRoute.Appearance) }
-                MeEntry(Lucide.Volume2, "歌词与播放器", "字号、动画与背景") { navigator.open(AppRoute.PlayerDisplay) }
+                MeEntry(Lucide.Disc3, "歌词与播放器", "字号、动画与背景") { navigator.open(AppRoute.PlayerDisplay) }
                 MeEntry(Lucide.Settings, "通用", "音频焦点与触感反馈") { navigator.open(AppRoute.General) }
             }
             settingsGroup("关于", "about") {
@@ -140,7 +141,7 @@ internal fun MeTab(state: AppState, viewModel: MusicTogetherViewModel, bottomPad
                 }
                 if (BuildConfig.DEBUG) {
                     MeEntry(Lucide.Bug, "导出日志", null) { AppLogger.export(context) }
-                    MeEntry(Lucide.Bug, "清空日志", null) { viewModel.clearLogs() }
+                    MeEntry(Lucide.Trash2, "清空日志", null) { viewModel.clearLogs() }
                 }
             }
         }

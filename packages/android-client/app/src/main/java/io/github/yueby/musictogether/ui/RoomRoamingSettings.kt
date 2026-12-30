@@ -3,8 +3,6 @@ package io.github.yueby.musictogether.ui
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import androidx.compose.foundation.layout.fillMaxWidth
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.github.yueby.musictogether.model.AppState

@@ -1,7 +1,6 @@
 package io.github.yueby.musictogether.ui
 
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.MessageSquare
 import com.composables.icons.lucide.Send
 import com.composables.icons.lucide.X
 import androidx.compose.foundation.layout.Box
@@ -83,34 +82,8 @@ internal fun ChatPane(
     LaunchedEffect(imeBottom) {
         if (imeBottom > 0 && messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
-    Column(Modifier.fillMaxSize()) {
-        if (onClose != null) Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                Lucide.MessageSquare,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Text(
-                "聊天",
-                modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.title3,
-                fontWeight = FontWeight.SemiBold,
-            )
-            onClose?.let { close ->
-                HapticIconButton(onClick = close, modifier = Modifier.size(48.dp)) {
-                    Icon(Lucide.X, contentDescription = "关闭聊天")
-                }
-            }
-        }
-        if (onClose != null) HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f))
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+    val messageList: @Composable (PaddingValues) -> Unit = { listPadding ->
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val bubbleMaxWidth = chatBubbleMaxWidth(maxWidth)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -118,7 +91,7 @@ internal fun ChatPane(
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
-                    top = contentPadding.calculateTopPadding() + 14.dp,
+                    top = listPadding.calculateTopPadding() + 14.dp,
                     bottom = 14.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -160,6 +133,18 @@ internal fun ChatPane(
                     }
                 }
             }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        onClose?.let { close ->
+            RoomPanelHeader(
+                title = "聊天",
+                closeDescription = "关闭聊天",
+                onDismiss = close,
+            )
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            messageList(contentPadding)
         }
         sendError?.let { message ->
             Text(

@@ -1,15 +1,5 @@
 package io.github.yueby.musictogether.ui
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-
-private val platformOptions = listOf(
-    "netease" to "网易云",
-    "tencent" to "QQ 音乐",
-    "kugou" to "酷狗",
-    "bilibili" to "B站",
-)
-
 internal fun platformLabel(platform: String): String = when (platform) {
     "netease" -> "网易云音乐"
     "tencent" -> "QQ 音乐"

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -39,10 +40,15 @@ import io.github.yueby.musictogether.ui.designsystem.AppLoadingState
 import io.github.yueby.musictogether.ui.designsystem.AppListPage
 import io.github.yueby.musictogether.ui.designsystem.AppAnchorMenu
 import io.github.yueby.musictogether.ui.designsystem.AppMenuItem
+import io.github.yueby.musictogether.ui.designsystem.AppSwipeAction
+import io.github.yueby.musictogether.ui.designsystem.AppSwipeActionRow
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 internal fun UserPlaylistScreen(
     id: String,
@@ -102,10 +108,20 @@ internal fun UserPlaylistScreen(
                 actionText = "重试",
                 onAction = { viewModel.openUserPlaylist(id) },
             )
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = io.github.yueby.musictogether.ui.designsystem.AppSpacing.ListBottom),
-            ) {
+            else -> {
+                val listState = rememberLazyListState()
+                val listPadding = PaddingValues(
+                    top = padding.calculateTopPadding(),
+                    bottom = io.github.yueby.musictogether.ui.designsystem.AppSpacing.ListBottom,
+                )
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScrollBar(state = listState, trackPadding = listPadding)
+                        .overScrollVertical(),
+                    contentPadding = listPadding,
+                ) {
                 if (detailState?.loading == true) {
                     item(key = "refreshing") { AppListLoadingFooter() }
                 }
@@ -154,16 +170,26 @@ internal fun UserPlaylistScreen(
                     }
                 }
                 itemsIndexed(detail.tracks, key = { _, track -> "${track.source}:${track.id}" }) { index, track ->
-                    MusicTrackItem(
-                        track,
-                        state,
-                        viewModel,
-                        queueKeys,
-                        index = index + 1,
-                        userPlaylistId = id,
-                        userPlaylistBusy = playlists.busy,
-                    )
+                    AppSwipeActionRow(
+                        enabled = !playlists.busy,
+                        actions = listOf(
+                            AppSwipeAction("移除", Lucide.Trash2, MiuixTheme.colorScheme.error) {
+                                viewModel.removeFromUserPlaylist(id, track)
+                            },
+                        ),
+                    ) {
+                        MusicTrackItem(
+                            track,
+                            state,
+                            viewModel,
+                            queueKeys,
+                            index = index + 1,
+                            userPlaylistId = id,
+                            userPlaylistBusy = playlists.busy,
+                        )
+                    }
                 }
+            }
             }
         }
 

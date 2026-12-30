@@ -116,9 +116,14 @@ private fun ConnectionEditor(state: AppState, viewModel: MusicTogetherViewModel)
                 value = state.serverUrl,
                 onValueChange = viewModel::updateServerUrl,
                 modifier = Modifier.fillMaxWidth(),
-                label = "服务器 URL，例如 https://music.example.com",
+                label = "服务器地址",
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            )
+            MiuixText(
+                "例如 https://music.example.com",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             AppTextField(
                 value = state.nickname,
