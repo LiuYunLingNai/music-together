@@ -3,8 +3,14 @@ package io.github.yueby.musictogether.ui
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.lerp
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
@@ -19,7 +25,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
+import io.github.yueby.musictogether.ui.designsystem.liquid.LocalFloatingBackdrop
 import io.github.yueby.musictogether.ui.designsystem.liquid.liquidGlassSurface
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import top.yukonga.miuix.kmp.basic.Icon
@@ -99,7 +109,7 @@ private fun DockTabButton(
         }
     } else {
         Box(
-            modifier = button.liquidGlassSurface(blurBackdrop, CircleShape).clip(CircleShape).clickable(onClick = click),
+            modifier = button.liquidGlassSurface(LocalFloatingBackdrop.current, CircleShape).clip(CircleShape).clickable(onClick = click),
             contentAlignment = Alignment.Center,
         ) {
             Icon(tab.icon, contentDescription = description, tint = MiuixTheme.colorScheme.primary)
@@ -115,8 +125,9 @@ internal fun MainTabsScreen(
     shellOnTop: Boolean,
     onOpenPlayer: (() -> Unit)?,
     bottomAccessory: (@Composable (LayerBackdrop?, Float) -> Unit)?,
+    backEnabled: Boolean = shellOnTop,
 ) {
-    LobbyTabLayout(contentPadding, shellOnTop, bottomAccessory) { tab, bottomPadding ->
+    LobbyTabLayout(contentPadding, shellOnTop, bottomAccessory, backEnabled = backEnabled) { tab, bottomPadding ->
         when (tab) {
             LobbyTab.Together -> TogetherTab(state, viewModel, bottomPadding, onOpenPlayer)
             LobbyTab.Discover -> DiscoverTab(state, viewModel, bottomPadding)
@@ -131,6 +142,7 @@ internal fun LobbyTabLayout(
     contentPadding: PaddingValues,
     shellOnTop: Boolean,
     bottomAccessory: (@Composable (LayerBackdrop?, Float) -> Unit)?,
+    backEnabled: Boolean = shellOnTop,
     page: @Composable (LobbyTab, Dp) -> Unit,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(LobbyTab.Together) }
@@ -151,13 +163,28 @@ internal fun LobbyTabLayout(
         val leftInset = horizontalInsets.calculateLeftPadding(layoutDirection)
         val rightInset = horizontalInsets.calculateRightPadding(layoutDirection)
         val wide = isWideLobbyNavigation(maxWidth, leftInset, rightInset)
-        val wideBackdrop = rememberAppBlurBackdrop(wide && dockBlur)
+        val railMotionSpec = spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 1f, stiffness = 360f)
+        val fadeMotionSpec = spring<Float>(dampingRatio = 1f, stiffness = 360f)
+        val dpMotionSpec = spring<Dp>(dampingRatio = 1f, stiffness = 360f)
+        val wideBackdrop = rememberAppBlurBackdrop(wide && dockBlur && style == BottomBarStyle.Glass)
+        val kyantBackdrop = if (dockBlur && style == BottomBarStyle.Floating && isRuntimeShaderSupported()) {
+            rememberKyantLayerBackdrop()
+        } else {
+            null
+        }
         val scaffoldBottomInset = contentPadding.calculateBottomPadding()
         val railWidth = lobbyRailExpandedWidth(
             availableWidth = maxWidth - leftInset - rightInset,
             fontScale = LocalDensity.current.fontScale,
         )
-        val contentStartPadding = if (wide) wideLobbyContentStartPadding(leftInset, railWidth) else 0.dp
+        val targetStartPadding = if (wide) wideLobbyContentStartPadding(leftInset, railWidth) else 0.dp
+        val animatedStartPadding by animateDpAsState(
+            targetValue = targetStartPadding,
+            animationSpec = dpMotionSpec,
+            label = "lobbyContentStartPadding",
+        )
+        // Spring damping 0.88 slightly overshoots past 0.dp on collapse; Modifier.padding rejects negative values.
+        val contentStartPadding = animatedStartPadding.coerceAtLeast(0.dp)
         val collapsibleDock = !wide && floatingBar && bottomAccessory != null
         LaunchedEffect(selectedTab, wide, collapsibleDock) { dockCollapsed = false }
         val dockCollapse by animateFloatAsState(
@@ -202,7 +229,7 @@ internal fun LobbyTabLayout(
             selectedTab = it
         }
 
-        BackHandler(enabled = shellOnTop && selectedTab != LobbyTab.Together) { selectedTab = LobbyTab.Together }
+        BackHandler(enabled = backEnabled && selectedTab != LobbyTab.Together) { selectedTab = LobbyTab.Together }
         val publishDockBackdrop: (Any, LayerBackdrop?) -> Unit = { owner, backdrop ->
             if (backdrop != null) {
                 activeTabBackdrop = owner to backdrop
@@ -215,12 +242,12 @@ internal fun LobbyTabLayout(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (wideBackdrop != null) Modifier.layerBackdrop(wideBackdrop) else Modifier)
+                .then(if (kyantBackdrop != null) Modifier.kyantLayerBackdrop(kyantBackdrop) else Modifier)
                 .background(LocalAppPageBackground.current)
+                .padding(start = contentStartPadding)
                 .then(
-                    if (wide) {
-                        Modifier
-                            .padding(start = contentStartPadding)
-                            .consumeWindowInsets(PaddingValues(start = contentStartPadding))
+                    if (contentStartPadding > 0.dp) {
+                        Modifier.consumeWindowInsets(PaddingValues(start = contentStartPadding))
                     } else Modifier,
                 )
                 .nestedScroll(scrollWatcher),
@@ -242,37 +269,51 @@ internal fun LobbyTabLayout(
             }
         }
 
-        if (wide) {
+        CompositionLocalProvider(LocalFloatingBackdrop provides kyantBackdrop) {
+        AnimatedVisibility(
+            visible = wide,
+            modifier = Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing),
+            enter = fadeIn(fadeMotionSpec) + slideInHorizontally(railMotionSpec) { -it / 2 },
+            exit = fadeOut(fadeMotionSpec) + slideOutHorizontally(railMotionSpec) { -it / 2 },
+        ) {
             LobbyWideNavigationRail(
                 selectedTab = selectedTab,
                 onTabSelected = selectTab,
                 backdrop = wideBackdrop,
-                modifier = Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing),
                 expandedWidth = railWidth,
                 collapse = dockCollapse.coerceIn(0f, 1f),
             )
+        }
+        AnimatedVisibility(
+            visible = wide && bottomAccessory != null,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(
+                    start = contentStartPadding,
+                    end = rightInset,
+                    bottom = wideAccessoryBottomPadding(navigationBarInset, scaffoldBottomInset),
+                ),
+            enter = fadeIn(fadeMotionSpec) + slideInVertically(railMotionSpec) { it / 2 },
+            exit = fadeOut(fadeMotionSpec) + slideOutVertically(railMotionSpec) { it / 2 },
+        ) {
             bottomAccessory?.let { accessory ->
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(
-                            start = contentStartPadding,
-                            end = rightInset,
-                            bottom = wideAccessoryBottomPadding(navigationBarInset, scaffoldBottomInset),
-                        ),
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                     val progress = dockCollapse.coerceIn(0f, 1f)
                     Box(Modifier.widthIn(max = lerp(560.dp, 212.dp, progress)).fillMaxWidth()) {
                         accessory(wideBackdrop, progress)
                     }
                 }
             }
-        } else {
+        }
+        AnimatedVisibility(
+            visible = !wide,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            enter = fadeIn(fadeMotionSpec) + slideInVertically(railMotionSpec) { it / 2 },
+            exit = fadeOut(fadeMotionSpec) + slideOutVertically(railMotionSpec) { it / 2 },
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(dockHeight),
             ) {
@@ -339,6 +380,7 @@ internal fun LobbyTabLayout(
                     }
                 }
             }
+        }
         }
     }
 }

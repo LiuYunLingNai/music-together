@@ -133,13 +133,16 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.palette:palette-ktx:1.0.0")
-    val miuixVersion = "0.9.5-rc06"
+    val miuixVersion = "0.9.5-rc07"
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-blur-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-material-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuixVersion")
     implementation("top.yukonga.miuix.kmp:miuix-nav-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:$miuixVersion")
+    implementation("io.github.kyant0:backdrop:2.0.2")
+    implementation("io.github.kyant0:shapes:1.2.1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.media3:media3-exoplayer:1.7.1")

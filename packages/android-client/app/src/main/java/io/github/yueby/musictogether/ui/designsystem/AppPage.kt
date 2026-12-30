@@ -3,6 +3,7 @@ package io.github.yueby.musictogether.ui.designsystem
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.ArrowLeft
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -56,6 +57,9 @@ internal val LocalDockBackdropPublisher = staticCompositionLocalOf<DockBackdropP
 internal val LocalPageBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 internal val LocalHeaderBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 internal val LocalInGlassTopBar = staticCompositionLocalOf { false }
+internal val LocalInGlassPanel = staticCompositionLocalOf { false }
+internal val LocalGlassPanelClose = staticCompositionLocalOf<(() -> Unit)?> { null }
+internal val LocalGlassPanelCanGoBack = staticCompositionLocalOf { false }
 
 private val horizontalSafeInsets: WindowInsets
     @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
@@ -106,7 +110,7 @@ internal fun AppListPage(
 ) {
     PageScaffold(
         title, onBack, subtitle = subtitle, actions = actions, header = header,
-        scrollUnderHeader = listState == null, listState = listState,
+        scrollUnderHeader = true, listState = listState,
         scrollBehavior = scrollBehavior,
     ) { padding ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -142,16 +146,64 @@ private fun PageScaffold(
     scrollBehavior: ScrollBehavior = MiuixScrollBehavior(),
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val background = LocalAppPageBackground.current.takeIf { it != Color.Unspecified } ?: MiuixTheme.colorScheme.background
+    val inGlassPanel = LocalInGlassPanel.current
+    val panelClose = LocalGlassPanelClose.current
+    val panelCanGoBack = LocalGlassPanelCanGoBack.current
+    val background = if (inGlassPanel) {
+        Color.Transparent
+    } else {
+        LocalAppPageBackground.current.takeIf { it != Color.Unspecified } ?: MiuixTheme.colorScheme.background
+    }
     val pageGlass = LocalPageGlassEnabled.current
-    val needsDockBackdrop = LocalDockGlassEnabled.current
-    val recording = rememberAppBlurBackdrop(pageGlass || needsDockBackdrop)
+    val needsDockBackdrop = LocalDockGlassEnabled.current && !inGlassPanel
+    val recording = rememberAppBlurBackdrop(
+        enabled = pageGlass || needsDockBackdrop,
+        backgroundColor = if (inGlassPanel) Color.Transparent else null,
+    )
     val glass = recording.takeIf { pageGlass }
     val backdropPublisher = LocalDockBackdropPublisher.current
     val owner = remember { Any() }
-    DisposableEffect(backdropPublisher, owner, recording) {
-        backdropPublisher?.invoke(owner, recording)
-        onDispose { backdropPublisher?.invoke(owner, null) }
+    DisposableEffect(backdropPublisher, owner, recording, inGlassPanel) {
+        if (!inGlassPanel) backdropPublisher?.invoke(owner, recording)
+        onDispose { if (!inGlassPanel) backdropPublisher?.invoke(owner, null) }
+    }
+    if (inGlassPanel) {
+        val panelGlass = glass ?: LocalPageBackdrop.current
+        Column(modifier.fillMaxSize()) {
+            CompositionLocalProvider(
+                LocalPageBackdrop provides panelGlass,
+                LocalHeaderBackdrop provides panelGlass,
+                LocalInGlassTopBar provides (panelGlass != null),
+                LocalInGlassSurface provides LocalInGlassSurface.current,
+            ) {
+                io.github.yueby.musictogether.ui.RoomPanelHeader(
+                    title = title,
+                    subtitle = subtitle.takeIf { it.isNotBlank() },
+                    closeDescription = "关闭$title",
+                    onDismiss = panelClose ?: (onBack ?: {}),
+                    onBack = if (panelCanGoBack && onBack != null) onBack else null,
+                    actions = {
+                        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) { actions() }
+                    },
+                )
+                header()
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(if (recording != null) Modifier.layerBackdrop(recording) else Modifier),
+            ) {
+                CompositionLocalProvider(
+                    LocalPageBackdrop provides panelGlass,
+                    LocalInAppPage provides false,
+                    LocalInGlassPanel provides false,
+                ) {
+                    content(PaddingValues())
+                }
+            }
+        }
+        return
     }
     val underlap = glass != null && scrollUnderHeader
     val navigation: @Composable () -> Unit = {

@@ -25,6 +25,7 @@ import io.github.yueby.musictogether.model.BottomBarStyle
 import io.github.yueby.musictogether.ui.designsystem.LocalBottomBarStyle
 import io.github.yueby.musictogether.ui.designsystem.LocalGlassBottomBarEnabled
 import io.github.yueby.musictogether.ui.designsystem.liquid.IosLiquidGlassNavigationBar
+import io.github.yueby.musictogether.ui.designsystem.liquid.LocalFloatingBackdrop
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationItem as MiuixNavigationItem
@@ -159,13 +160,14 @@ internal fun LobbyBottomNavigation(
             val navigationItems = remember(tabs) {
                 tabs.map { tab -> MiuixNavigationItem(label = tab.label, icon = tab.icon) }
             }
+            val floatingBackdrop = LocalFloatingBackdrop.current
             IosLiquidGlassNavigationBar(
                 modifier = modifier,
                 items = navigationItems,
                 selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0),
                 onItemClick = { index -> hapticTabCallbacks.getOrNull(index)?.invoke() },
-                backdrop = blurBackdrop,
-                isBlurActive = LocalGlassBottomBarEnabled.current && blurBackdrop != null,
+                backdrop = floatingBackdrop,
+                isBlurActive = LocalGlassBottomBarEnabled.current && floatingBackdrop != null,
             )
         }
     }

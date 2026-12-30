@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import io.github.yueby.musictogether.model.LyricsState
 import io.github.yueby.musictogether.model.Track
 import io.github.yueby.musictogether.player.PlayerUiState
+import io.github.yueby.musictogether.ui.designsystem.liquid.LocalFloatingBackdrop
 import io.github.yueby.musictogether.ui.designsystem.liquid.liquidGlassSurface
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -168,7 +169,7 @@ internal fun MinimizedPlayerBar(
             fallback = Modifier.clip(glassShape).background(GlassFloatingToolbarDefaults.fill()),
         )
     } else {
-        Modifier.liquidGlassSurface(blurBackdrop, shape) { press }
+        Modifier.liquidGlassSurface(LocalFloatingBackdrop.current, shape) { press }
     }
     Box(
         modifier = modifier

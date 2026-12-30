@@ -1,7 +1,9 @@
 package io.github.yueby.musictogether.ui.designsystem
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -20,8 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -29,6 +33,9 @@ import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 
 val LocalAppWindowSheet = staticCompositionLocalOf { false }
+internal val LocalInSheetGlassHost = staticCompositionLocalOf { false }
+internal val LocalAppSheetHeaderPadding = staticCompositionLocalOf { PaddingValues() }
+internal val LocalInPhoneBottomSheet = staticCompositionLocalOf { false }
 
 internal const val AppSheetMaxHeightFraction = 0.8f
 
@@ -41,6 +48,9 @@ fun AppModalBottomSheet(
     modifier: Modifier = Modifier,
     title: String? = null,
     startAction: (@Composable () -> Unit)? = null,
+    endAction: (@Composable () -> Unit)? = null,
+    progressiveBlur: Boolean = false,
+    scrollOffset: (() -> Float)? = null,
     show: Boolean = true,
     onDismissFinished: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
@@ -59,19 +69,36 @@ fun AppModalBottomSheet(
             modifier = modifier,
             title = title,
             startAction = startAction,
+            endAction = endAction,
+            progressiveBlur = progressiveBlur,
+            scrollOffset = scrollOffset,
             onDismissRequest = onDismissRequest,
             defaultWindowInsetsPadding = false,
         ) { padding ->
-            CompositionLocalProvider(LocalAppWindowSheet provides true, LocalInGlassSurface provides true) {
-                Column(
+            val sheetBodyBackdrop = rememberAppBlurBackdrop(LocalPageGlassEnabled.current, backgroundColor = Color.Transparent)
+            AppAnchorMenuHost(Modifier.fillMaxWidth().heightIn(max = maxSheetHeight)) {
+                Box(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = maxSheetHeight)
-                        .windowInsetsPadding(horizontalInsets)
-                        .windowInsetsPadding(bottomInsets)
-                        .padding(padding),
-                    content = content,
-                )
+                        .then(if (sheetBodyBackdrop != null) Modifier.layerBackdrop(sheetBodyBackdrop) else Modifier),
+                ) {
+                    CompositionLocalProvider(
+                        LocalAppWindowSheet provides true,
+                        LocalInSheetGlassHost provides (sheetBodyBackdrop != null),
+                        LocalInGlassSurface provides true,
+                        LocalPageBackdrop provides sheetBodyBackdrop,
+                        LocalAppSheetHeaderPadding provides if (progressiveBlur) padding else PaddingValues(),
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(horizontalInsets)
+                                .windowInsetsPadding(bottomInsets)
+                                .then(if (progressiveBlur) Modifier else Modifier.padding(padding)),
+                            content = content,
+                        )
+                    }
+                }
             }
         }
         return
@@ -82,6 +109,7 @@ fun AppModalBottomSheet(
         modifier = modifier,
         title = title,
         startAction = startAction,
+        endAction = endAction,
         backgroundColor = appOverlaySurfaceColor(),
         onDismissRequest = onDismissRequest,
         defaultWindowInsetsPadding = false,

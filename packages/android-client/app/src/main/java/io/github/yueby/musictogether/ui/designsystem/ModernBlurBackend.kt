@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.Color
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun rememberModernBlurBackdrop(): LayerBackdrop {
-    val surface = LocalAppPageBackground.current.takeIf { it != Color.Unspecified } ?: MiuixTheme.colorScheme.background
+internal fun rememberModernBlurBackdrop(backgroundColor: Color? = null): LayerBackdrop {
+    val surface = backgroundColor ?: LocalAppPageBackground.current.takeIf { it != Color.Unspecified } ?: MiuixTheme.colorScheme.background
     return rememberLayerBackdrop(backgroundColor = surface)
 }

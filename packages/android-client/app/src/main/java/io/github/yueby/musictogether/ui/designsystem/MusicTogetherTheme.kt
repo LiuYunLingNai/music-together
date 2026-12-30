@@ -5,6 +5,7 @@ import kotlin.math.abs
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.yueby.musictogether.ui.player.LocalAmllMotionPolicy
@@ -138,7 +139,7 @@ fun AppScaffold(
     val appBackgroundColor = LocalAppPageBackground.current
     val fallbackSnackbarHostState = remember { SnackbarHostState() }
     val hostState = snackbarHostState ?: fallbackSnackbarHostState
-    AppAnchorMenuHost {
+    AppAnchorMenuHost(Modifier.fillMaxSize()) {
         MiuixScaffold(
             modifier = modifier,
             containerColor = if (appBackgroundColor == Color.Unspecified) MiuixTheme.colorScheme.background else appBackgroundColor,

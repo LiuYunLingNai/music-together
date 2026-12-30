@@ -74,9 +74,12 @@ private class AnchorMenuHostState {
 private val LocalAnchorMenuHost = staticCompositionLocalOf<AnchorMenuHostState?> { null }
 
 @Composable
-internal fun AppAnchorMenuHost(content: @Composable () -> Unit) {
+internal fun AppAnchorMenuHost(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
     val host = remember { AnchorMenuHostState() }
-    Box(Modifier.fillMaxSize()) {
+    Box(modifier) {
         CompositionLocalProvider(LocalAnchorMenuHost provides host, content = content)
         // Retain the last menu through its own exit animation, outside all recording/clipping layers.
         host.overlay?.takeIf { it.glassEnabled.value }?.let { menu ->
@@ -98,7 +101,8 @@ internal fun AppAnchorMenu(
     val onDismissRequest = { onExpandedChange(false) }
     val host = LocalAnchorMenuHost.current
     val backdrop = LocalPageBackdrop.current
-    val glass = host != null && backdrop != null && LocalPageGlassEnabled.current && !LocalAppWindowSheet.current
+    val glass = host != null && backdrop != null && LocalPageGlassEnabled.current &&
+        (!LocalAppWindowSheet.current || LocalInSheetGlassHost.current)
     val anchor = rememberGlassPopupAnchor()
     val supportsSubmenu = LocalNavigationEventDispatcherOwner.current != null
     val owner = remember { Any() }
@@ -142,6 +146,9 @@ internal fun AppAnchorMenu(
                     GlassPopupItem(
                         text = item.text,
                         icon = item.icon,
+                        summary = item.progress?.let { pct ->
+                            "${(pct * 100).toInt().coerceIn(0, 100)}%".takeUnless { item.text.contains(it) }
+                        },
                         enabled = item.enabled,
                         showArrow = hasSubmenu,
                         arrowRotation = { if (submenu?.text == item.text && submenuOpen) 90f * (1f - anchor.secondaryBackProgress) else 0f },
